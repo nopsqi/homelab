@@ -176,6 +176,7 @@ harness:
   budgets:
     providers:
       anthropic-api: { monthlyUsd: 100, runCapUsd: 5 }   # moved from naila providers/roster.ts (plan 7a), unchanged
+      openrouter: { monthlyUsd: 10, runCapUsd: 1 }       # the backup brain (2026-11-28): $10 a month, $1 a run
     roles: {}          # <permanent role>: { dailyAlertUsd: <usd> } — none until plan 7a Task 19
     liveChecks: {}     # { dailyAlertUsd: <usd> }
   # Per provider id (plan 7a, setup spec 3): cacheTtl (5m or 1h), the prompt-cache TTL its runs ask for, left out so Claude
@@ -190,6 +191,17 @@ harness:
   providerSettings:
     claude-subscription:
       resume: { roles: [naila, finance-bookkeeper, finance-advisor, ops-oncall], maxInputTokens: 100000, maxIdleMinutes: 55 }
+  # The backup brain (2026-11-28; setup key fallback, naila economy-config.ts parseFallback): the provider every worker's run
+  # tries after its own brains when they can't answer (Claude's login missing or expired, its limits reached, an outage),
+  # with the model of the run's own tier: opus (opus, opus[1m], default), sonnet (sonnet, sonnet[1m]) or haiku. OpenRouter,
+  # with its ids of the same Claude models, on zero-retention endpoints only (the core sends the routing flags). Never for
+  # a quarantined, temporary, test- or trial run, nor while the provider is over its budget above (budgets.providers.
+  # openrouter), has no key (sealedSecret.providerKeys.openrouter-api) or is not live-checked in the core's roster. The owner
+  # is told each time. The render fails on a fallback that is no map; the core checks the provider and each model against
+  # its roster at start (render-modes runs its parseSetup and checkEconomy on the render). Turning it off: drop fallback.
+  fallback:
+    provider: openrouter
+    models: { opus: anthropic/claude-opus-5.5, sonnet: anthropic/claude-sonnet-5.5, haiku: anthropic/claude-haiku-5.5 }
   # The memory's limits (plan 7b, setup spec 5; naila packages/harness/src/memory-config.ts), rendered into harness-setup.json
   # as they stand here; the core logs them at start (memory: …). Each number lies under the core's compiled ceiling
   # (MEMORY_CEILINGS): the setup may only lower it, and a raise is a code change, so the core refuses one at start.
@@ -387,4 +399,4 @@ sealedSecret:
   ops: {}                  # MCP_SECRET
   harness: {}              # DISCORD_TOKEN GATEWAY_DISCORD_SECRET CORE_TOOLS_SECRET (assistant-harness-secret; harness.enabled)
   claude: {}               # MCP_FINANCE_TOKEN MCP_FINANCE_READ_TOKEN MCP_FINANCE_TEST_TOKEN MCP_FINANCE_TEST_READ_TOKEN MCP_OPS_TOKEN (same values as the tool servers' MCP_SECRET)
-  providerKeys: {}         # anthropic-api: the API providers' keys (assistant-provider-keys, strict scope; harness.enabled), mounted at /run/provider-keys
+  providerKeys: {}         # anthropic-api, openrouter-api: the API providers' keys (assistant-provider-keys, strict scope; harness.enabled), mounted at /run/provider-keys

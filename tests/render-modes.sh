@@ -1678,6 +1678,19 @@ np = test.get(("NetworkPolicy", "assistant-harness"))
 exc = {x for rule in (np or {"spec": {}})["spec"].get("egress", []) for t in rule.get("to", []) for x in t.get("ipBlock", {}).get("except", [])}
 for c in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"):
     if c not in exc: bad.append(f"harness 443 egress does not exclude {c}")
+# ... and admits every public address on TCP 443: the API providers' hosts (api.anthropic.com; openrouter.ai since the backup
+# brain, 2026-11-28) sit behind CDNs whose addresses change, so no rule may narrow 443 to a list of them
+import ipaddress
+def admits443(np, ip):
+    for rule in (np or {"spec": {}})["spec"].get("egress", []):
+        if not any(p_.get("port") == 443 and p_.get("protocol", "TCP") == "TCP" for p_ in rule.get("ports", [])): continue
+        for t in rule.get("to", []):
+            b = t.get("ipBlock")
+            if b and ipaddress.ip_address(ip) in ipaddress.ip_network(b["cidr"]) and not any(ipaddress.ip_address(ip) in ipaddress.ip_network(x) for x in b.get("except", [])): return True
+    return False
+for ip in ("104.18.2.115", "160.79.104.10", "8.8.8.8"):
+    if not admits443(np, ip): bad.append(f"harness 443 egress does not admit the public address {ip} (the API providers' hosts, OpenRouter's among them)")
+if admits443(np, "10.43.0.1") or admits443(np, "100.64.67.55"): bad.append("the 443 check bites not: it admits a cluster or tailnet address")
 # login alerts per pod
 def rules(r, n): return {x["alert"]: x["expr"] for g in (r.get(("PrometheusRule", n)) or {"spec": {"groups": []}})["spec"]["groups"] for x in g["rules"]}
 rc, hr = rules(test, "assistant-login"), rules(test, "assistant-harness-login")
@@ -2743,7 +2756,9 @@ PY
 # init container), which alone sets PROVIDER_KEYS_DIR; the SealedSecret renders with exactly that name and namespace when
 # values.prod.yaml holds a key, and nothing names it with harness off or in staging.
 helm template helm/assistant -n assistant "${P[@]}" --set harness.phase=real > "$tmp/real-ns.yaml"   # as ArgoCD renders it: namespace assistant
-python3 - "$tmp/new.yaml" "$tmp/real.yaml" "$tmp/two.yaml" "$tmp/real-rcoff.yaml" "$tmp/off.yaml" "$tmp/staging.yaml" "$tmp/real-ns.yaml" <<'PY'
+# OpenRouter (2026-11-28): the owner seals its key as openrouter-api beside anthropic-api; a stand-in value shows how it renders
+helm template helm/assistant -n assistant "${P[@]}" --set harness.phase=real --set-string sealedSecret.providerKeys.openrouter-api=AgSTANDIN > "$tmp/real-or.yaml"
+python3 - "$tmp/new.yaml" "$tmp/real.yaml" "$tmp/two.yaml" "$tmp/real-rcoff.yaml" "$tmp/off.yaml" "$tmp/staging.yaml" "$tmp/real-ns.yaml" "$tmp/real-or.yaml" <<'PY'
 import sys, yaml, json, re
 def load(p): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(open(p)) if d}
 H, SS, KDIR = ("Deployment", "assistant-harness"), ("SealedSecret", "assistant-provider-keys"), "/run/provider-keys"
@@ -2773,7 +2788,10 @@ for _what, _f in (("a container port 443", lambda q: q["containers"][0].setdefau
                   ("--port 443 in args", lambda q: q["containers"][0].__setitem__("args", (q["containers"][0].get("args") or []) + ["--port 443"])),
                   ("hostNetwork", lambda q: q.__setitem__("hostNetwork", True))):
     if not listens_443(_with(_ps0, _f)): bad.append(f"no container in the harness pod listens on 443: the check misses {_what}")
-for label, path in zip(("test", "real", "two channels", "real, RC off", "real, namespace assistant"), sys.argv[1:5] + sys.argv[7:8]):
+# the keys: one per per-token provider's credential (naila providers/roster.ts: anthropic-api; openrouter-api, sealed by the
+# owner when he takes OpenRouter on), anthropic-api always, nothing else
+KEYS = ("anthropic-api", "openrouter-api")
+for label, path in zip(("test", "real", "two channels", "real, RC off", "real, namespace assistant", "real, namespace assistant, the OpenRouter key sealed"), sys.argv[1:5] + sys.argv[7:9]):
     r = load(path)
     if H not in r: bad.append(f"no harness pod ({label})"); continue
     ps = r[H]["spec"]["template"]["spec"]
@@ -2796,13 +2814,14 @@ for label, path in zip(("test", "real", "two channels", "real, RC off", "real, n
     for c in ps.get("initContainers", []) + ps["containers"]:
         if any(KDIR in json.dumps(m) for m in c.get("volumeMounts", []) if m["name"] != "provider-keys"): bad.append(f"{tag}: {c['name']} mounts something else at {KDIR}")
         if c["name"] != "harness" and "assistant-provider-keys" in json.dumps(c): bad.append(f"{tag}: {c['name']} names the secret")
-    tag = f"provider keys: the SealedSecret is assistant-provider-keys in the release namespace (assistant), one encrypted key anthropic-api ({label})"
+    tag = f"provider keys: the SealedSecret is assistant-provider-keys in the release namespace (assistant), encrypted keys anthropic-api and, once sealed, openrouter-api ({label})"
     s = r.get(SS)
     if not s: bad.append(f"{tag}: it does not render"); continue
     t, ns = s["spec"]["template"]["metadata"], ("assistant" if "namespace assistant" in label else "default")
     if s["metadata"]["name"] != "assistant-provider-keys" or t.get("name") != "assistant-provider-keys" or t.get("namespace") != ns: bad.append(f"{tag}: its template is {t}, want namespace {ns}")
     ed = s["spec"].get("encryptedData") or {}
-    if sorted(ed) != ["anthropic-api"] or not str(ed["anthropic-api"]).startswith("Ag"): bad.append(f"{tag}: its keys are {sorted(ed)}")
+    want = sorted(KEYS) if "OpenRouter key" in label else sorted(k for k in KEYS if k in ed)
+    if "anthropic-api" not in ed or sorted(ed) != want or not all(str(v).startswith("Ag") for v in ed.values()): bad.append(f"{tag}: its keys are {sorted(ed)}, want {want} (anthropic-api always), each sealed (Ag…)")
     if "data" in s["spec"] or "stringData" in s["spec"]: bad.append(f"{tag}: it carries plain data")
 for label, path in zip(("harness off", "staging"), sys.argv[5:7]):
     if "assistant-provider-keys" in open(path).read() or "PROVIDER_KEYS_DIR" in open(path).read(): bad.append(f"provider keys: the {label} render names the secret or PROVIDER_KEYS_DIR")
@@ -3358,7 +3377,10 @@ PLACES = [{"conversation": c, "channel": "discord", "ref": r} for c, r in (("nai
 # plan 7a Task 17: setup spec 3 adds the budgets (the API's monthly budget and per-run cap, moved unchanged from naila
 # 74d97f5's providers/roster.ts; no daily alert until Task 19) and the provider settings (the owner-scope roles' session
 # resume on the subscription; no cacheTtl, no subscription cap)
-BUDGETS = {"providers": {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}, "roles": {}, "liveChecks": {}}
+# OpenRouter as the backup brain (naila 6ce26c6, 2026-11-28): the owner's budget for it ($10 a month, $1 a run) and the
+# setup's fallback, OpenRouter's ids of the three Claude models per tier (naila providers/roster.ts, ZDR endpoints)
+BUDGETS = {"providers": {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}, "openrouter": {"monthlyUsd": 10, "runCapUsd": 1}}, "roles": {}, "liveChecks": {}}
+FALLBACK = {"provider": "openrouter", "models": {"opus": "anthropic/claude-opus-5.5", "sonnet": "anthropic/claude-sonnet-5.5", "haiku": "anthropic/claude-haiku-5.5"}}
 PSETTINGS = {"claude-subscription": {"resume": {"roles": ["naila", "finance-bookkeeper", "finance-advisor", "ops-oncall"], "maxInputTokens": 100000, "maxIdleMinutes": 55}}}
 # file actions Task 17: setup spec 4 adds the files settings, the chart defaults of naila Task 3's fixture (desk.ttlHours 24:
 # call 1), checked against that fixture below when NAILA_WORKTREE is set
@@ -3379,8 +3401,9 @@ MEMORY_PROD = {**MEMORY, "remake": {"maxRunsPerRole": 9}}
 tag = "the profile equals today's literals"
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = setup(r)
-    if not isinstance(s, dict) or sorted(s) != ["budgets", "files", "memory", "places", "profile", "providerSettings", "schedules", "version"] or s["version"] != 5: bad.append(f"{tag}: the {label} setup file is {s!r}"); continue
+    if not isinstance(s, dict) or sorted(s) != ["budgets", "fallback", "files", "memory", "places", "profile", "providerSettings", "schedules", "version"] or s["version"] != 5: bad.append(f"{tag}: the {label} setup file is {s!r}"); continue
     if s["budgets"] != BUDGETS: bad.append(f"{tag}: the {label} budgets are {s['budgets']!r}, want {BUDGETS!r}")
+    if s["fallback"] != FALLBACK: bad.append(f"{tag}: the {label} fallback is {s['fallback']!r}, want {FALLBACK!r}")
     if s["files"] != FILES: bad.append(f"{tag}: the {label} files settings are {s['files']!r}, want {FILES!r}")
     if s["providerSettings"] != PSETTINGS: bad.append(f"{tag}: the {label} provider settings are {s['providerSettings']!r}, want {PSETTINGS!r}")
     want_m = MEMORY if label.startswith("staging") else MEMORY_PROD
@@ -4361,17 +4384,20 @@ bad = []
 # the setups are version 5 (3 until file actions Task 17 and plan 7b Task 18, 4 until plan 7b's rebase onto file actions: the
 # files settings and the memory, each checked in its own block) with the budgets and the provider settings production ships
 API = {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}
+OPENROUTER = {"openrouter": {"monthlyUsd": 10, "runCapUsd": 1}}   # the owner's (2026-11-28): the backup brain's $10 a month, $1 a run
+FALLBACK = {"provider": "openrouter", "models": {"opus": "anthropic/claude-opus-5.5", "sonnet": "anthropic/claude-sonnet-5.5", "haiku": "anthropic/claude-haiku-5.5"}}
 OWNER = ["naila", "finance-bookkeeper", "finance-advisor", "ops-oncall"]
-BUDGETS = {"providers": API, "roles": {}, "liveChecks": {}}
+BUDGETS = {"providers": {**API, **OPENROUTER}, "roles": {}, "liveChecks": {}}
 PSETTINGS = {"claude-subscription": {"resume": {"roles": OWNER, "maxInputTokens": 100000, "maxIdleMinutes": 55}}}
-tag = 'the prod render\'s budgets.providers equal {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}, its provider settings resume the owner roles'
+tag = 'the prod render\'s budgets.providers equal {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}, "openrouter": {"monthlyUsd": 10, "runCapUsd": 1}}, its fallback is OpenRouter per tier, its provider settings resume the owner roles'
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = setup(r) or {}
     if s.get("version") != 5: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 5")   # 3 until file actions Task 17 and plan 7b Task 18, 4 until the rebase
     if s.get("budgets") != BUDGETS: bad.append(f"{tag}: the {label} budgets are {s.get('budgets')!r}, want {BUDGETS!r}")
     if s.get("providerSettings") != PSETTINGS: bad.append(f"{tag}: the {label} provider settings are {s.get('providerSettings')!r}, want {PSETTINGS!r}")
+    if s.get("fallback") != FALLBACK: bad.append(f"{tag}: the {label} fallback is {s.get('fallback')!r}, want {FALLBACK!r}")
     if "cacheTtl" in json.dumps(s.get("providerSettings")): bad.append(f"{tag}: the {label} provider settings set a cacheTtl (the 1h default stays until the verdict)")
-    if any("runCapUsd" in (b or {}) or "monthlyUsd" in (b or {}) for p_, b in ((s.get("budgets") or {}).get("providers") or {}).items() if p_ != "anthropic-api"): bad.append(f"{tag}: the {label} budgets cap or budget another provider than the API (the subscription's cap stays unset)")
+    if any("runCapUsd" in (b or {}) or "monthlyUsd" in (b or {}) for p_, b in ((s.get("budgets") or {}).get("providers") or {}).items() if p_ not in ("anthropic-api", "openrouter")): bad.append(f"{tag}: the {label} budgets cap or budget another provider than the per-token ones, the API and OpenRouter (the subscription's cap stays unset)")
 # the numbers are the ones naila 74d97f5 held in PROVIDERS (providers/roster.ts:36), the API's budget and cap moved unchanged
 if NW and subprocess.run(["git", "-C", NW, "cat-file", "-e", "74d97f5:packages/harness/src/providers/roster.ts"], capture_output=True).returncode == 0:
     src = subprocess.run(["git", "-C", NW, "show", "74d97f5:packages/harness/src/providers/roster.ts"], capture_output=True, text=True).stdout.splitlines()
@@ -4401,7 +4427,7 @@ const file = join(dir, 'harness-setup.json')
 const raw = JSON.parse(readFileSync(file, 'utf8')); if (mutate) new Function('s', mutate)(raw)
 const s = parseSetup(JSON.stringify(raw), file, (name) => readFileSync(join(dir, name), 'utf8'))
 checkEconomy(s, { providers: PROVIDERS, roster: rosterFrom(loadWorkerSpecs(join(dir, 'harness-workers.json'))), features: ADAPTER_FEATURES })
-process.stdout.write(economyText(s.budgets, s.providerSettings))
+process.stdout.write(economyText(s.budgets, s.providerSettings, s.fallback))
 """
 def econ(r, mutate=""):
     d = tempfile.mkdtemp()
@@ -4410,7 +4436,8 @@ def econ(r, mutate=""):
             for k, v in r[cm]["data"].items(): open(os.path.join(d, k), "w").write(v)
         return subprocess.run(["node", "--input-type=module", "-e", ECON, DIST, d, mutate], capture_output=True, text=True)
     finally: shutil.rmtree(d)
-WANT_ECON = "economy: anthropic-api monthly $100.00 cap $5.00; resume claude-subscription: naila, finance-bookkeeper, finance-advisor, ops-oncall (max 100000 input tokens, idle 55 min)"
+WANT_ECON = ("economy: anthropic-api monthly $100.00 cap $5.00; openrouter monthly $10.00 cap $1.00; resume claude-subscription: naila, finance-bookkeeper, finance-advisor, ops-oncall (max 100000 input tokens, idle 55 min); "
+             "fallback openrouter: opus anthropic/claude-opus-5.5, sonnet anthropic/claude-sonnet-5.5, haiku anthropic/claude-haiku-5.5")
 if HAVE:
     for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
         p = econ(r)
@@ -4420,7 +4447,10 @@ if HAVE:
                                ("a subscription monthly budget", "s.budgets.providers['claude-subscription'] = { monthlyUsd: 10 }", "monthlyUsd is for a per-token provider"),
                                ("a provider the roster lacks", "s.providerSettings.nobody = {}", "providerSettings names nobody, which is no provider of the roster"),
                                ("a cap above the session ceiling", "s.providerSettings['claude-subscription'].resume.maxInputTokens = 150000", "is above 100000"),
-                               ("an idle limit past the TTL", "s.providerSettings['claude-subscription'].resume.maxIdleMinutes = 56", "maxIdleMinutes must be a whole number from 1 to 55")):
+                               ("an idle limit past the TTL", "s.providerSettings['claude-subscription'].resume.maxIdleMinutes = 56", "maxIdleMinutes must be a whole number from 1 to 55"),
+                               ("a fallback provider the roster lacks", "s.fallback.provider = 'nobody'", "fallback names nobody, which is no provider of the roster"),
+                               ("a fallback model OpenRouter's entry lacks", "s.fallback.models.opus = 'anthropic/claude-opus-5-5'", "fallback.models.opus: anthropic/claude-opus-5-5 is not a model of OpenRouter"),
+                               ("a fallback without a tier", "delete s.fallback.models.haiku", "fallback must be an object with exactly provider and models")):
         p = econ(prod, mutate)
         if p.returncode == 0 or says not in p.stderr: bad.append(f"{tag}: the built image accepts {what}: exit {p.returncode} {p.stderr.strip()[-300:]!r}")
 
@@ -4438,7 +4468,9 @@ for what, args, says in (
         ("a role without its alert", sj("harness.budgets.roles", {"naila": {}}), "harness.budgets.roles.naila.dailyAlertUsd must be a number"),
         ("the live checks' alert as text", sj("harness.budgets.liveChecks", {"dailyAlertUsd": "x"}), "harness.budgets.liveChecks.dailyAlertUsd must be a number"),
         ("a monthly budget as text", sj("harness.budgets.providers.anthropic-api.monthlyUsd", "100"), "harness.budgets.providers.anthropic-api.monthlyUsd must be a number"),
-        ("a run cap as a boolean", sj("harness.budgets.providers.anthropic-api.runCapUsd", True), "harness.budgets.providers.anthropic-api.runCapUsd must be a number")):
+        ("a run cap as a boolean", sj("harness.budgets.providers.anthropic-api.runCapUsd", True), "harness.budgets.providers.anthropic-api.runCapUsd must be a number"),
+        ("OpenRouter's run cap as text", sj("harness.budgets.providers.openrouter.runCapUsd", "1"), "harness.budgets.providers.openrouter.runCapUsd must be a number"),
+        ("a fallback that is no map", sj("harness.fallback", "openrouter"), "harness.fallback must be a map (provider, models)")):
     p = render(*args)
     if p.returncode == 0 or says not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-300:]!r}, want the render to fail saying {says!r}")
 
@@ -4488,7 +4520,7 @@ for what, args, want in (
         x[HC]["data"].pop("harness-setup.json"); x[H]["spec"]["template"]["metadata"]["annotations"].pop("checksum/config")
         x[PR]["spec"]["groups"] = [g for g in x[PR]["spec"]["groups"] if g["name"] != "naila-harness-spend"]
     if a != b: bad.append(f"{tag}: {what}: the render differs from prod's in more than the setup, the spend group and the checksum")
-    if (setup(r) or {}).get("budgets", {}).get("providers") != API: bad.append(f"{tag}: {what}: the budgets' providers moved")
+    if (setup(r) or {}).get("budgets", {}).get("providers") != {**API, **OPENROUTER}: bad.append(f"{tag}: {what}: the budgets' providers moved")
 
 # harness-start's CLI pairing: the image's probe was recorded for one Claude Code version
 tag = "harness-start dies when the installed CLI is not the image's CC_VERSION, and when features.js is missing"
@@ -4619,7 +4651,7 @@ if diffs and HAVE:
     finally: shutil.rmtree(d)
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("token economy: setup spec 3 carries the budgets (the API's 100/5, unchanged) and the provider settings (owner roles resume, no TTL)"
+print("token economy: setup spec 3 carries the budgets (the API's 100/5, unchanged; OpenRouter's 10/1), the provider settings (owner roles resume, no TTL) and the fallback (OpenRouter per tier)"
       + (", naila's parseSetup and checkEconomy accept them" if HAVE else "") + "; bad roles and values fail the render; spend rules render only when set;"
       + " harness-start pairs with the image's CC_VERSION" + (" (claude.version is the built image's)" if HAVE else "") + "; no settings set a cache TTL"
       + (f"; the render is {ref}'s but for those" if diffs else ""))
@@ -5399,7 +5431,8 @@ for label, r, want in (("prod", prod, {**MEMORY, "remake": REMAKE}), ("test phas
     if s.get("version") != 5: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 5 (4 until plan 7b's rebase onto file actions)")
     if s.get("memory") != want: bad.append(f"{tag}: the {label} memory is {s.get('memory')!r}, want {want!r}")
     if ((s.get("profile") or {}).get("paths") or {}).get("views", {}).get("memory") != "Memory.md": bad.append(f"{tag}: the {label} views.memory is not Memory.md")
-    if list(s)[-1:] != ["memory"]: bad.append(f"{tag}: the {label} setup's keys are {list(s)}, want memory last (the core's TOP_KEYS order)")
+    # the core's TOP_KEYS order: memory, then the backup brain's fallback (2026-11-28) when set
+    if list(s)[-2:] != ["memory", "fallback"]: bad.append(f"{tag}: the {label} setup's keys are {list(s)}, want memory then fallback last (the core's TOP_KEYS order)")
 # naila's parser, as main.ts runs it: the memory it installs, as its start line names it
 MEM_JS = r"""
 const [dist, dir, mutate] = process.argv.slice(1)

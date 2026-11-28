@@ -231,7 +231,8 @@
        the Git base of places (setup spec 2, pure-core phase 6; places-config.ts), the budgets and the provider settings
        (setup spec 3, plan 7a; economy-config.ts), the files settings (setup spec 4, file actions; files/config.ts) and the
        memory's limits with the memory view (setup spec 5, plan 7b; memory-config.ts) as harness-setup.json:
-       {"version":5,"profile":{"timeZone":<tz>,…},"schedules":{"jobs":[…]},"places":[…],"budgets":{…},"providerSettings":{…},"files":{…},"memory":{…}},
+       {"version":5,"profile":{"timeZone":<tz>,…},"schedules":{"jobs":[…]},"places":[…],"budgets":{…},"providerSettings":{…},"files":{…},"memory":{…}[,"fallback":{…}]},
+       the backup brain (fallback, 2026-11-28) only when harness.fallback is set,
        the profile's time zone the top-level tz (one source with TZ), the jobs in values order, each without its chart-only
        `uses`, and a job's request text (files/schedules/<id>.txt) the key harness-job-<id>.txt beside it (the budgets and the
        provider settings are rendered and checked after the roles spec, below). The chart checks only what it uses itself or
@@ -354,6 +355,11 @@
 {{- $liveAlert = toString .dailyAlertUsd }}
 {{- end }}{{ end }}
 {{- end }}
+{{- /* The backup brain (harness.fallback, 2026-11-28; setup key fallback): rendered as the values hold it, left out when unset.
+       The chart checks only that it is a map; the core refuses the rest at start (parseFallback: exactly provider and
+       models {opus, sonnet, haiku}; checkEconomy: the provider and each model in its roster). */ -}}
+{{- $fallback := $h.fallback }}
+{{- if not (or (kindIs "invalid" $fallback) (kindIs "map" $fallback)) }}{{ fail "harness.fallback must be a map (provider, models)" }}{{ end }}
 {{- if kindIs "map" $psettings }}
 {{- range $p, $st := $psettings }}{{ if and (kindIs "map" $st) (kindIs "map" $st.resume) (kindIs "slice" $st.resume.roles) }}
 {{- range $st.resume.roles }}{{ if not (has (toString .) $permanent) }}{{ fail (printf "harness.providerSettings.%s.resume.roles names %s, which is no permanent role of harness.roleSpec" $p (toString .)) }}{{ end }}{{ end }}
@@ -386,7 +392,7 @@
 {{- end }}
 {{- end }}
 {{- end }}
-{{- $setupJson := printf "{\"version\":5,\"profile\":%s,\"schedules\":{\"jobs\":%s},\"places\":%s,\"budgets\":%s,\"providerSettings\":%s,\"files\":%s,\"memory\":%s}" (toJson $prof) (toJson $jobs) (toJson $placeList) (toJson $budgets) (toJson $psettings) (toJson $files) (toJson $memory) }}
+{{- $setupJson := printf "{\"version\":5,\"profile\":%s,\"schedules\":{\"jobs\":%s},\"places\":%s,\"budgets\":%s,\"providerSettings\":%s,\"files\":%s,\"memory\":%s%s}" (toJson $prof) (toJson $jobs) (toJson $placeList) (toJson $budgets) (toJson $psettings) (toJson $files) (toJson $memory) (ternary (printf ",\"fallback\":%s" (toJson $fallback)) "" (kindIs "map" $fallback)) }}
 {{- /* The desk and the files sidecar's view of the vault (file actions, call 26): the desk is the files-desk emptyDir at
        /desk (HARNESS_DESK_ROOT, FILES_DESK); the files container mounts, read-only, only the workspaces folder (vault-mcp
        layout.ts: <profile.paths.system>/Workspace), the finance folder (profile.paths.finance) and (private files, Part 3)
@@ -747,8 +753,8 @@ spec:
         # The desk (file actions): what file actions make, one folder per worker, swept after harness.files.desk.ttlHours and
         # gone with the pod. 2Gi holds desk.totalQuotaMiB plus the largest job's output cap (the render checks it).
         - { name: files-desk, emptyDir: { sizeLimit: 2Gi } }
-        # The API providers' keys (assistant-provider-keys, sealed: one key per provider, e.g. anthropic-api), read by the core
-        # alone (naila providers/keys.ts: a regular file others can't read, one line). Optional: without the Secret, or without
+        # The API providers' keys (assistant-provider-keys, sealed: one key per provider, anthropic-api and openrouter-api),
+        # read by the core alone (naila providers/keys.ts: a regular file others can't read, one line). Optional: without the Secret, or without
         # a provider's key in it, the core logs that provider can't run and starts anyway. root:1000 0440 (fsGroup): every
         # container is in group 1000, so what keeps the others out is that only the harness container mounts it; and the static
         # settings deny every run Read/Edit/Write under /run/provider-keys (harness-settings.json, checked at start against the
@@ -890,7 +896,7 @@ spec:
     {{- end }}
 {{- if .Values.networkPolicy.enabled }}
 ---
-# Out: DNS, the internet on 443 (Anthropic, Discord, npm for the CLI install, Cloudflare Access keys), this phase's finance
+# Out: DNS, the internet on 443 (Anthropic, OpenRouter, Discord, npm for the CLI install, Cloudflare Access keys), this phase's finance
 # server (harness.services.finance) and the ops server (harness.services.cluster); with neither, no rule for them at all
 # (a rule whose `to` is empty would admit every destination). In: only the login page from cloudflared, the login
 # sidecar's metrics (8081) from monitoring, and the core's (3102) from the Prometheus pods only.

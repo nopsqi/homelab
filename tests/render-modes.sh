@@ -1688,14 +1688,17 @@ if any("token_expiry" in e for e in hr.values()): bad.append("login alerts per p
 for want in ("naila_claude_logged_in", "naila_remote_control_up", "absent("):
     if not any(want in e and 'job="assistant-harness-login"' in e for e in hr.values()): bad.append(f"login alerts per pod: no harness rule on {want}")
 
-# cloudflared: /harness on naila.nopsqi.dev goes to the harness login page, before the host's catch-all rule
+# cloudflared: naila.nopsqi.dev, the whole host, goes to the harness login page (it serves /harness and redirects the bare
+# address there; the RC-mode login the host's catch-all once reached is gone since 2026-11-01), Access-enforced; no rule of
+# the host reaches anything else
 cf = next(d for d in yaml.safe_load_all(open(sys.argv[6])) if d and d["kind"] == "ConfigMap")
 ing = yaml.safe_load(next(iter(cf["data"].values())))["ingress"]
 naila = [(i, x) for i, x in enumerate(ing) if x.get("hostname") == "naila.nopsqi.dev"]
-hp = [(i, x) for i, x in naila if "harness" in x.get("path", "")]
-if not hp or hp[0][1]["service"] != "http://assistant-harness-login.assistant.svc.cluster.local:8080" or not hp[0][1].get("originRequest", {}).get("access", {}).get("required"):
-    bad.append("cloudflared: no Access-enforced naila.nopsqi.dev /harness rule to assistant-harness-login")
-elif min(i for i, x in naila if "path" not in x) < hp[0][0]: bad.append("cloudflared: the /harness rule comes after the naila.nopsqi.dev catch-all")
+HL = "http://assistant-harness-login.assistant.svc.cluster.local:8080"
+if not naila or any(x.get("service") != HL or not x.get("originRequest", {}).get("access", {}).get("required") for _, x in naila):
+    bad.append("cloudflared: naila.nopsqi.dev has a rule that is not an Access-enforced rule to assistant-harness-login")
+if not any("path" not in x for _, x in naila):
+    bad.append("cloudflared: no rule for the whole naila.nopsqi.dev host (its bare address would fall to the catch-all 404)")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
 print("harness pod: renders only when enabled; phases wired; write bearer only in the core env; RC render identical")

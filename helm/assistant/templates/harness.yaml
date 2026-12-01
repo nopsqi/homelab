@@ -502,6 +502,20 @@ spec:
             - { name: naila, mountPath: /naila }
             - { name: home, mountPath: /home/claude }
           resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 256Mi } }
+        {{- $dataGws := list }}{{ range $ch := $chs }}{{ with $ch.gateway }}{{ if .data }}{{ $dataGws = append $dataGws $ch.name }}{{ end }}{{ end }}{{ end }}
+        {{- if $dataGws }}
+        # A `data` gateway's folder (.channels/<name>, its /data), before the kubelet would make the missing subPath itself as
+        # root, which the gateway's own uid could not write: uid 1000, group 1000, 2770, so the gateway (group 1000) makes its
+        # own 0700 folder in it. A failure is logged, never fatal to the pod (only that gateway
+        # would then fail).
+        - name: channel-data
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          command: ["sh", "-c", {{ printf "mkdir -p /home/claude/.channels && chmod 750 /home/claude/.channels; for c in %s; do { mkdir -p /home/claude/.channels/$c && chmod 2770 /home/claude/.channels/$c; } || echo channel-data: .channels/$c not prepared >&2; done; true" (join " " $dataGws) | quote }}]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, readOnlyRootFilesystem: true }
+          volumeMounts:
+            - { name: home, mountPath: /home/claude }   # as naila-tools: a .channels subPath the kubelet would make as root
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 64Mi } }
+        {{- end }}
         # The vault's Private folder (private files, fix round 1 of the review's M9), before any container mounts it: the files
         # container mounts it as a subPath, and a subPath that is not there the kubelet makes itself, as root. Made here as
         # the core makes its folders (uid 1000, group 1000, 0750 when new: main.ts makes Private/<id> the same way); an

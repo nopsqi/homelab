@@ -5058,7 +5058,7 @@ for label, r, root, sub in PHASES:
     if fv.get("volumeMounts") != [{"name": "naila", "mountPath": "/naila", "readOnly": True}, {"name": "files-venv", "mountPath": "/venv"}, {"name": "files-tmp", "mountPath": "/tmp"}]: bad.append(f"files-venv mounts {fv.get('volumeMounts')!r} ({label})")
     names = [x["name"] for x in pod(r).get("initContainers", [])]
     # private files fix round 1 (M9): vault-private after naila-tools
-    if names != ["naila-tools", "vault-private", "sidecar-tokens", "files-venv"]: bad.append(f"the init containers are naila-tools, vault-private, sidecar-tokens and files-venv, in that order: {names} ({label})")
+    if names != ["naila-tools", "channel-data", "vault-private", "sidecar-tokens", "files-venv"]: bad.append(f"the init containers are naila-tools, channel-data (the web gateway's .channels/web), vault-private, sidecar-tokens and files-venv, in that order: {names} ({label})")
     if [x["name"] for x in pod(r)["containers"]] != ["harness", "discord", "web", "docs", "files", "login"]: bad.append(f"the containers are harness, discord, web, docs, files and login: {[x['name'] for x in pod(r)['containers']]} ({label})")
     # the venv is written only by files-venv; every other container that mounts it reads it
     for x in pod(r)["containers"] + pod(r).get("initContainers", []):

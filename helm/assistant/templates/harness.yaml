@@ -206,7 +206,34 @@
 {{- $v := toString (index $env $k | default "") }}
 {{- if not (regexMatch (toString $re) $v) }}{{ fail (printf "%s.gateway.env.%s must match %s, got %q" $at $k (toString $re) $v) }}{{ end }}
 {{- end }}
-{{- $_ := set $ch "gateway" (dict "uid" $uid "env" $env "secretEnv" (.secretEnv | default dict)) }}
+{{- $gw := dict "uid" $uid "env" $env "secretEnv" (.secretEnv | default dict) }}
+{{- /* A gateway built in a repo of its own (imageValue: the name of a top-level value holding its full image reference, which
+       that repo's CI bumps) runs its image's own command; without it, the naila image's packages/channels/<name>/dist/main.js. */ -}}
+{{- with .imageValue }}
+{{- $ref := toString (index $.Values (toString .) | default "") }}
+{{- if not (regexMatch "^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+(:[A-Za-z0-9._-]{1,128})?(@sha256:[0-9a-f]{64})?$" $ref) }}{{ fail (printf "%s.gateway.imageValue: the top-level value %s must hold an image reference, got %q" $at (toString .) $ref) }}{{ end }}
+{{- $_ := set $gw "image" $ref }}
+{{- end }}
+{{- /* port: a gateway that serves the browser through the tunnel listens here (its PORT), behind a Service of its own,
+       assistant-harness-<name>; the pod's other ports are taken (the core's 3100-3102, the login page's 8080 and 8081). */ -}}
+{{- if hasKey . "port" }}
+{{- if not (regexMatch "^[0-9]+$" (toString .port)) }}{{ fail (printf "%s.gateway.port must be a number" $at) }}{{ end }}
+{{- $p := int .port }}
+{{- if or (lt $p 1024) (gt $p 65535) (has $p (list 3100 3101 3102 8080 8081)) }}{{ fail (printf "%s.gateway.port %d is taken or out of range (1024-65535, not 3100-3102, 8080 or 8081)" $at $p) }}{{ end }}
+{{- if has "PORT" $names }}{{ fail (printf "%s.gateway.env.PORT is set by the chart (gateway.port)" $at) }}{{ end }}
+{{- $_ := set $gw "port" $p }}
+{{- end }}
+{{- /* access: the gateway checks Cloudflare Access itself, with the login page's settings: the same Access app (login.accessAud),
+       team and allowlist (assistant-claude-secret's ALLOWED_EMAIL, as OWNER_EMAIL). One allowlist, not two. */ -}}
+{{- if .access }}
+{{- if not $.Values.login.accessAud }}{{ fail (printf "%s.gateway.access needs login.accessAud (the naila.nopsqi.dev Access app)" $at) }}{{ end }}
+{{- range $k := list "ACCESS_TEAM" "ACCESS_AUD" "OWNER_EMAIL" }}{{ if has $k $names }}{{ fail (printf "%s.gateway.env.%s is set by the chart (gateway.access)" $at $k) }}{{ end }}{{ end }}
+{{- $_ := set $gw "access" true }}
+{{- end }}
+{{- /* data: a folder of its own on the home volume, .channels/<name>, at /data; never the whole volume (fsGroup makes the
+       login group-readable on every start). The gateway keeps its history there. */ -}}
+{{- if .data }}{{ $_ := set $gw "data" true }}{{ end }}
+{{- $_ := set $ch "gateway" $gw }}
 {{- end }}
 {{- $chs = append $chs $ch }}
 {{- $specs = append $specs $spec }}
@@ -609,17 +636,30 @@ spec:
         # Gateway of the {{ $ch.name }} channel (packages/channels/{{ $ch.name }}): posts the core's outbox and relays the user's
         # messages and confirmations to the core on 127.0.0.1. Its own uid, not the core's: the pod shares one process namespace
         # (so login can restart the core), and only a different uid keeps /proc/<core pid>/{environ,root} (the write bearer, the
-        # login) closed to a process facing the outside. It mounts no volume: files the user sends are streamed to the core
+        # login) closed to a process facing the outside. It mounts no volume (but a `data` gateway its own home folder, .channels/<name>): files the user sends are streamed to the core
         # (POST /api/v2/uploads), which alone writes them under uploads/<channel>/. docs listens only on a socket in docs-sock
         # and needs the bearer in docs-token (Rulings 19, 21, 22): this container mounts neither, and its own uid keeps
         # /proc/<pid>/root of the core and docs closed to it (group 1000 alone opens neither).
         - name: {{ $ch.name }}
+          {{- if .image }}
+          image: {{ .image }}
+          {{- else }}
           image: {{ $.Values.image.repository }}:{{ $.Values.image.tag }}
           command: ["node", "packages/channels/{{ $ch.name }}/dist/main.js"]
+          {{- end }}
           env:
             - { name: CORE_URL, value: "http://127.0.0.1:3100" }
             - name: GATEWAY_SECRET
               valueFrom: { secretKeyRef: { name: assistant-harness-secret, key: {{ $ch.secretKey | quote }} } }
+            {{- with .port }}
+            - { name: PORT, value: {{ . | quote }} }
+            {{- end }}
+            {{- if .access }}
+            - { name: ACCESS_TEAM, value: {{ $.Values.login.accessTeam | quote }} }
+            - { name: ACCESS_AUD, value: {{ $.Values.login.accessAud | quote }} }
+            - name: OWNER_EMAIL
+              valueFrom: { secretKeyRef: { name: assistant-claude-secret, key: ALLOWED_EMAIL } }
+            {{- end }}
             {{- range $k, $v := .env }}{{ $s := ternary "" (toString $v) (kindIs "invalid" $v) }}{{ if ne $s "" }}
             - { name: {{ $k | quote }}, value: {{ $s | quote }} }
             {{- end }}{{ end }}
@@ -627,8 +667,15 @@ spec:
             - name: {{ $k | quote }}
               valueFrom: { secretKeyRef: { name: assistant-harness-secret, key: {{ $v | quote }} } }
             {{- end }}
+          {{- with .port }}
+          ports: [{ name: gw-{{ $ch.name | trunc 12 }}, containerPort: {{ . }} }]
+          {{- end }}
           securityContext: { runAsUser: {{ .uid }}, runAsGroup: 1000, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, readOnlyRootFilesystem: true }
           resources: { requests: { cpu: 10m, memory: 64Mi }, limits: { memory: 256Mi } }
+          {{- if .data }}
+          volumeMounts:
+            - { name: home, mountPath: /data, subPath: .channels/{{ $ch.name }} }   # its own folder alone, never the login's
+          {{- end }}
         {{- end }}{{ end }}
         # MarkItDown, as in the RC pod, but it sees only uploads and this phase's vault, and serves only on its socket in the
         # docs-sock folder (DOCS_SOCKET; it has no TCP listener), with the bearer. The probes connect to the socket; the grep
@@ -764,6 +811,17 @@ spec:
   ports:
     - { name: http, port: 8080, targetPort: http }
     - { name: metrics, port: 8081, targetPort: metrics }
+{{- range $ch := $chs }}{{ with $ch.gateway }}{{ with .port }}
+---
+# The {{ $ch.name }} channel's gateway, for the tunnel (helm/cloudflared): it checks Cloudflare Access on every request itself.
+apiVersion: v1
+kind: Service
+metadata: { name: assistant-harness-{{ $ch.name }}, labels: { app: assistant-harness-{{ $ch.name }} } }
+spec:
+  selector: { app: assistant-harness }
+  ports:
+    - { name: http, port: {{ . }}, targetPort: {{ . }} }
+{{- end }}{{ end }}{{ end }}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -892,7 +950,8 @@ spec:
 ---
 # Out: DNS, the internet on 443 (Anthropic, Discord, npm for the CLI install, Cloudflare Access keys), this phase's finance
 # server (harness.services.finance) and the ops server (harness.services.cluster); with neither, no rule for them at all
-# (a rule whose `to` is empty would admit every destination). In: only the login page from cloudflared, the login
+# (a rule whose `to` is empty would admit every destination). In: only the login page and a gateway's port (gateway.port,
+# the web channel's) from cloudflared, the login
 # sidecar's metrics (8081) from monitoring, and the core's (3102) from the Prometheus pods only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -902,7 +961,7 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cloudflared } } }]
-      ports: [{ protocol: TCP, port: 8080 }]
+      ports: [{ protocol: TCP, port: 8080 }{{ range $ch := $chs }}{{ with $ch.gateway }}{{ with .port }}, { protocol: TCP, port: {{ . }} }{{ end }}{{ end }}{{ end }}]
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]
       ports: [{ protocol: TCP, port: 8081 }]
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }, podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } } }]

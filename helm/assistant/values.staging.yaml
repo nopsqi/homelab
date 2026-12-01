@@ -1,5 +1,5 @@
 image:
-  tag: sha-e8f6a54
+  tag: sha-4d017d3
 vault:
   mode: localPath
 sealedSecret:

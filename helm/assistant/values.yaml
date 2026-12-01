@@ -1,6 +1,9 @@
 image:
   repository: ghcr.io/nopsqi/naila
   # tag set in values.<env>.yaml, bumped by CI alongside appVersion
+# The web channel's gateway (repo nopsqi/naila-web): its full image reference, set in values.<env>.yaml and bumped there by
+# naila-web's CI (its own line, never a `tag:`, which naila's bump rewrites). harness.channels.web.gateway.imageValue names it.
+webGatewayImage: ""
 
 tz: Asia/Jakarta
 claude:
@@ -63,6 +66,24 @@ harness:
           DISCORD_OWNER_ID: "^[0-9]{17,20}$"
           DISCORD_GUILD_ID: "^[0-9]{17,20}$"
           DISCORD_PLACES_CATEGORY: "^([0-9]{17,20})?$"   # "" or a category id
+    # web: the owner's browser channel at naila.nopsqi.dev (repo nopsqi/naila-web; the tunnel's host rule, helm/cloudflared).
+    # Its gateway runs its own image (imageValue), serves the page and its API on `port` (Service assistant-harness-web, which
+    # cloudflared alone may reach), checks Cloudflare Access on every request with the login page's settings (`access`: the
+    # same Access app, team and allowlist) and keeps 30 days of the conversations it showed in its own folder on the home
+    # volume (`data`: .channels/web at /data). Its places are the conversations' ids (harness.places, one per conversation).
+    web:
+      enabled: false
+      kind: owner
+      label: Web
+      settle: approve
+      secretKey: GATEWAY_WEB_SECRET
+      gateway:
+        uid: 1010
+        imageValue: webGatewayImage
+        port: 8090
+        access: true
+        data: true
+        env: { WEB_DATA_DIR: /data/web, AVATAR_BASE: "https://raw.githubusercontent.com/nopsqi/homelab/prod/assets/naila/avatars" }
     # test: the unattended channel of the live checks (tests/live). It is served from outside the pod, so no gateway container.
     # Outside a test instance the core lets it only reject (or do nothing), and the render refuses settle approve.
     test:

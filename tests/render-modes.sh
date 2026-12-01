@@ -50,7 +50,8 @@
 #    core's own finance-notes executor never gets it);
 #  - pure core Task 8: the settings check dies on an image whose compile.js lacks DOCS_ROOTS_ENV ("HARNESS_DOCS_ROOTS": the
 #    run env the docs grant takes its folders from);
-#  - login alerts are per pod, and cloudflared routes naila.nopsqi.dev/harness to the harness login page.
+#  - login alerts are per pod, and cloudflared routes naila.nopsqi.dev/harness to the harness login page and the rest of the
+#    host to the web channel's gateway (assistant-harness-web).
 # Then the RC off switch (claude.rcLines, both phases): false stops the RC pod (replicas 0) and drops its login alerts;
 #  every other object, the harness pod and its checksum among them, renders exactly as with rcLines true.
 # Then the channels (harness.channels): the discord container (but DISCORD_CHANNELS, gone, and DISCORD_PLACES_CATEGORY, absent
@@ -1091,8 +1092,9 @@ for ph, x in phases.items():
     req = 0
     for c in pod(r)["containers"]:
         m = c.get("resources", {}).get("requests", {}).get("memory", "0Mi"); req += int(m.rstrip("Mi"))
-    # file actions (call 3): the files sidecar adds its 128Mi request to the pod's 512Mi
-    if not pod(r)["containers"] or req > 640: bad.append(f"harness pod memory requests {req}Mi (want <= 640Mi) ({ph})")
+    # file actions (call 3): the files sidecar adds its 128Mi request to the pod's 512Mi; the web channel's gateway its 64Mi
+    # (2026-12-01; the node had 59% of its memory requested)
+    if not pod(r)["containers"] or req > 704: bad.append(f"harness pod memory requests {req}Mi (want <= 704Mi) ({ph})")
     if h.get("resources", {}).get("limits", {}).get("memory") != "1536Mi": bad.append(f"harness container memory limit {h.get('resources', {}).get('limits', {}).get('memory')!r} ({ph})")
 start = (test.get(("ConfigMap", "assistant-harness")) or {}).get("data", {}).get("harness-start.sh", "")
 # The real phase's runs can't see the test folder (Ruling 29): harness-start.sh's settings patch, run as rendered for each
@@ -1688,17 +1690,49 @@ if any("token_expiry" in e for e in hr.values()): bad.append("login alerts per p
 for want in ("naila_claude_logged_in", "naila_remote_control_up", "absent("):
     if not any(want in e and 'job="assistant-harness-login"' in e for e in hr.values()): bad.append(f"login alerts per pod: no harness rule on {want}")
 
-# cloudflared: naila.nopsqi.dev, the whole host, goes to the harness login page (it serves /harness and redirects the bare
-# address there; the RC-mode login the host's catch-all once reached is gone since 2026-11-01), Access-enforced; no rule of
-# the host reaches anything else
+# the web channel's gateway (2026-12-01): its own image and uid, the login page's Access settings and allowlist, only its own
+# folder of the home volume, its port open to cloudflared alone, and no secret but its own
+hdep = test[("Deployment", "assistant-harness")]["spec"]["template"]["spec"]
+wc = next((c for c in hdep["containers"] if c["name"] == "web"), None)
+if wc is None: bad.append("web gateway: no web container in the harness pod")
+else:
+    if not wc["image"].startswith("ghcr.io/nopsqi/naila-web:"): bad.append(f"web gateway: image {wc['image']} is not naila-web's")
+    if wc.get("command"): bad.append("web gateway: the chart sets a command (its image's own runs)")
+    if wc["securityContext"].get("runAsUser") in (0, 1000, 1001, 1002, 1003, 1004, 1005) or not wc["securityContext"].get("readOnlyRootFilesystem"): bad.append("web gateway: its uid is shared or its root FS writable")
+    we = {e["name"]: e for e in wc["env"]}
+    if we.get("OWNER_EMAIL", {}).get("valueFrom", {}).get("secretKeyRef") != {"name": "assistant-claude-secret", "key": "ALLOWED_EMAIL"}: bad.append("web gateway: OWNER_EMAIL is not the login page's sealed ALLOWED_EMAIL")
+    lc = next(c for c in hdep["containers"] if c["name"] == "login")
+    le = {e["name"]: e.get("value") for e in lc["env"]}
+    for k in ("ACCESS_TEAM", "ACCESS_AUD"):
+        if we.get(k, {}).get("value") != le.get(k): bad.append(f"web gateway: {k} differs from the login page's")
+    refs = [e["valueFrom"]["secretKeyRef"] for e in wc["env"] if "valueFrom" in e]
+    if sorted((r["name"], r["key"]) for r in refs) != [("assistant-claude-secret", "ALLOWED_EMAIL"), ("assistant-harness-secret", "GATEWAY_WEB_SECRET")]: bad.append(f"web gateway: secrets {refs}")
+    if wc.get("volumeMounts") != [{"name": "home", "mountPath": "/data", "subPath": ".channels/web"}]: bad.append(f"web gateway: mounts {wc.get('volumeMounts')}")
+    if we.get("PORT", {}).get("value") != "8090": bad.append("web gateway: PORT is not 8090")
+    ws = test.get(("Service", "assistant-harness-web"))
+    if not ws or [(x["port"], x["targetPort"]) for x in ws["spec"]["ports"]] != [(8090, 8090)]: bad.append("web gateway: no Service assistant-harness-web on 8090")
+    np = test.get(("NetworkPolicy", "assistant-harness"))
+    if np:
+        for r in np["spec"]["ingress"]:
+            if any(x.get("port") == 8090 for x in r.get("ports", [])) and r["from"] != [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "cloudflared"}}}]: bad.append("web gateway: 8090 is open to more than cloudflared")
+        if not any(any(x.get("port") == 8090 for x in r.get("ports", [])) for r in np["spec"]["ingress"]): bad.append("web gateway: the NetworkPolicy lets nothing reach 8090")
+
+# cloudflared: naila.nopsqi.dev/harness goes to the harness login page, and the rest of the host to the web channel's gateway
+# (since 2026-12-01), each Access-enforced; the login's path rule comes before the host rule (the first match wins), and no
+# rule of the host reaches anything else
 cf = next(d for d in yaml.safe_load_all(open(sys.argv[6])) if d and d["kind"] == "ConfigMap")
 ing = yaml.safe_load(next(iter(cf["data"].values())))["ingress"]
 naila = [(i, x) for i, x in enumerate(ing) if x.get("hostname") == "naila.nopsqi.dev"]
 HL = "http://assistant-harness-login.assistant.svc.cluster.local:8080"
-if not naila or any(x.get("service") != HL or not x.get("originRequest", {}).get("access", {}).get("required") for _, x in naila):
-    bad.append("cloudflared: naila.nopsqi.dev has a rule that is not an Access-enforced rule to assistant-harness-login")
-if not any("path" not in x for _, x in naila):
-    bad.append("cloudflared: no rule for the whole naila.nopsqi.dev host (its bare address would fall to the catch-all 404)")
+HW = "http://assistant-harness-web.assistant.svc.cluster.local:8090"
+if any(not x.get("originRequest", {}).get("access", {}).get("required") for _, x in naila):
+    bad.append("cloudflared: a naila.nopsqi.dev rule is not Access-enforced")
+login = [i for i, x in naila if x.get("path") == "^/harness(/|$)" and x.get("service") == HL]
+host = [i for i, x in naila if "path" not in x and x.get("service") == HW]
+if len(naila) != 2 or len(login) != 1 or len(host) != 1:
+    bad.append("cloudflared: naila.nopsqi.dev must have exactly the login's ^/harness(/|$) rule to assistant-harness-login and the host rule to assistant-harness-web")
+elif login[0] > host[0]:
+    bad.append("cloudflared: the login's /harness rule comes after the host rule, so the web gateway would take /harness")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
 print("harness pod: renders only when enabled; phases wired; write bearer only in the core env; RC render identical")
@@ -2260,7 +2294,8 @@ else:
         if o.get(k) != n.get(k): bad.append(f"{tag}: {k} is {n.get(k)!r}, was {o.get(k)!r}")
 tag = "no gateway container mounts a volume"
 for label, r in (("test", test), ("real", real), ("two channels", two)):
-    gws = [c for c in pod(r)["containers"] if (c.get("command") or [None, ""])[1:2] and str(c["command"][1]).startswith("packages/channels/")]
+    # the naila image's gateways (the web channel's runs its own image's command, and its one mount is checked with it)
+    gws = [c for c in pod(r)["containers"] if str(((c.get("command") or []) + [None, ""])[1]).startswith("packages/channels/")]
     if {c["name"] for c in gws} != ({"discord", "example"} if label == "two channels" else {"discord"}): bad.append(f"{tag}: the gateways are {[c['name'] for c in gws]} ({label})")
     for c in gws:
         if c.get("volumeMounts"): bad.append(f"{tag}: {c['name']} mounts {c['volumeMounts']!r} ({label})")
@@ -2306,7 +2341,7 @@ for label, r in (("test", test), ("real", real), ("two channels", two)):
 tag = "HARNESS_CHANNELS carries each channel's kind"
 for label, r in (("test", test), ("real", real)):
     kinds = {c.get("name"): c.get("kind") for c in (channels(ctr(r, "harness")) or [])}
-    if kinds != {"test": "test", "discord": "owner"}: bad.append(f"{tag}: the kinds are {kinds}, want test: test, discord: owner ({label})")
+    if kinds != {"test": "test", "discord": "owner", "web": "owner"}: bad.append(f"{tag}: the kinds are {kinds}, want test: test, discord: owner, web: owner ({label})")
     for c in channels(ctr(r, "harness")) or []:
         if not {"name", "label", "kind", "settle"} <= set(c) <= {"name", "label", "kind", "settle", "retainMs"}: bad.append(f"{tag}: {c.get('name')} has the keys {sorted(c)} ({label})")
 
@@ -2365,10 +2400,10 @@ PLACE_REFUSALS = (
     ("that is no list", {"naila": NAILA_REF}, f"{PRE} must be a list of {{conversation, channel, ref}}"),
     ("with an entry without its ref", pl_with(0, ref=None), f"{PRE}[0] must be {{conversation, channel, ref}}"),
     ("with an entry holding another key", pl_with(1, label="Decisions"), f"{PRE}[1] must be {{conversation, channel, ref}}"),
-    ("with an entry that is a string", [*PL0, f"naila:{NAILA_REF}"], f"{PRE}[2] must be {{conversation, channel, ref}}"),
+    ("with an entry that is a string", [*PL0, f"naila:{NAILA_REF}"], f"{PRE}[{len(PL0)}] must be {{conversation, channel, ref}}"),
     ("with a conversation that is no string (YAML 1.1 reads an unquoted yes as true)", pl_with(1, conversation=True), f"{PRE}[1] must be {{conversation, channel, ref}}"),
-    ("on a channel that is not enabled", [*PL0, {"conversation": "naila", "channel": "slack", "ref": "C0123"}], f"{PRE}[2].channel slack is no enabled channel"),
-    ("naming no role", [*PL0, {"conversation": "legal-clerk", "channel": "discord", "ref": "1566334318752567399"}], f"{PRE}[2].conversation legal-clerk is no role of harness.roleSpec (or pool)"),
+    ("on a channel that is not enabled", [*PL0, {"conversation": "naila", "channel": "slack", "ref": "C0123"}], f"{PRE}[{len(PL0)}].channel slack is no enabled channel"),
+    ("naming no role", [*PL0, {"conversation": "legal-clerk", "channel": "discord", "ref": "1566334318752567399"}], f"{PRE}[{len(PL0)}].conversation legal-clerk is no role of harness.roleSpec (or pool)"),
     ("giving the researcher (temporary) a place", [*PL0, {"conversation": "researcher", "channel": "discord", "ref": "1566334318752567399"}], "harness.roleSpec.roles.researcher is temporary: harness.places gives it a place"),
     ("naming naila on discord twice", [*PL0, {"conversation": "naila", "channel": "discord", "ref": "1566334318752567399"}], f"{PRE} names naila on discord twice"),
     ("using a ref on discord twice", pl_with(1, ref=NAILA_REF), f"{PRE} uses ref {NAILA_REF} on discord twice"),
@@ -2399,7 +2434,7 @@ for what, args, msg in (("a missing secretKey", ["--set", "harness.channels.disc
                         ("a test-kind channel named qa that approves", ["--set-json", 'harness.channels.qa={"enabled":true,"kind":"test","label":"QA","settle":"approve","secretKey":"GATEWAY_QA_SECRET"}'], "harness.channels.qa: a test channel may not approve: the pod's core is never a test instance"),
                         ("a non-bool enabled", ["--set-json", 'harness.channels.tg={"enabled":"yes","kind":"owner","label":"x","settle":"none","secretKey":"K"}'], "harness.channels.tg.enabled"),
                         ("retainMs above 2^53-1", ["--set-json", 'harness.channels.tg={"enabled":true,"kind":"owner","label":"x","settle":"none","secretKey":"K","retainMs":9007199254740992}'], "harness.channels.tg.retainMs"),
-                        ("no channel enabled", ["--set", "harness.channels.discord.enabled=false", "--set", "harness.channels.test.enabled=false"], "no channel"),
+                        ("no channel enabled", ["--set", "harness.channels.discord.enabled=false", "--set", "harness.channels.test.enabled=false", "--set", "harness.channels.web.enabled=false"], "no channel"),
                         ("a bad name", ["--set-json", 'harness.channels.Ops_x={"enabled":true,"label":"x","settle":"none","secretKey":"K"}'], "Ops_x"),
                         ("two channels sharing a secretKey", ["--set-json", 'harness.channels.tg={"enabled":true,"kind":"owner","label":"x","settle":"none","secretKey":"GATEWAY_DISCORD_SECRET"}'], "harness.channels.tg.secretKey"),
                         ("a gateway handed another channel's secretKey", ["--set-json", 'harness.channels.tg={"enabled":true,"kind":"owner","label":"x","settle":"none","secretKey":"GATEWAY_TG_SECRET","gateway":{"uid":1005,"secretEnv":{"X":"GATEWAY_DISCORD_SECRET"}}}'], "harness.channels.tg.gateway.secretEnv.X"),
@@ -2435,7 +2470,7 @@ z = ctr({(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(p.std
 if not z or (val(z, "ZERO"), val(z, "OFF"), "EMPTY" in envmap(z)) != ("0", "false", False): bad.append(f"gateway env drops only values that render as \"\": {sorted(envmap(z)) if z else p.stderr.strip()[-200:]}")
 
 tag = "one NailaGatewayRestarting rule covers every gateway container; no alert text names Discord"
-for label, r, gws in (("prod", test, {"discord"}), ("two channels", two, {"discord", "example"})):
+for label, r, gws in (("prod", test, {"discord", "web"}), ("two channels", two, {"discord", "example", "web"})):
     rs = [x for g in (r.get(("PrometheusRule", "assistant-harness-login")) or {"spec": {"groups": []}})["spec"]["groups"] for x in g["rules"]]
     gr = [x for x in rs if x["alert"] == "NailaGatewayRestarting"]
     if len(gr) != 1: bad.append(f"{tag}: {len(gr)} NailaGatewayRestarting rules ({label})")
@@ -3358,6 +3393,8 @@ PROFILE = {"timeZone": "Asia/Jakarta", "quietUntil": "07:00", "currency": {"code
 # pure core phase 6 Task 13: setup spec 2 adds the Git base of places, production's Discord channels (pool: the decision pool):
 # two since Task 16, naila and pool (finance-bookkeeper, finance-advisor and ops-oncall left Git: the engine manages them)
 PLACES = [{"conversation": c, "channel": "discord", "ref": r} for c, r in (("naila", "1566334318752567368"), ("pool", "1566334486054961293"))]
+# the web channel (2026-12-01): each permanent role and the pool, by its own id
+PLACES += [{"conversation": c, "channel": "web", "ref": c} for c in ("naila", "pool", "finance-bookkeeper", "finance-advisor", "ops-oncall")]
 # plan 7a Task 17: setup spec 3 adds the budgets (the API's monthly budget and per-run cap, moved unchanged from naila
 # 74d97f5's providers/roster.ts; no daily alert until Task 19) and the provider settings (the owner-scope roles' session
 # resume on the subscription; no cacheTtl, no subscription cap)
@@ -3882,7 +3919,7 @@ PY
 #    hireable), harness-start.sh and the harness checksum, and naila's built core refuses <git-ref>'s spec v3 naming the chart
 #    as older (skipped with a notice once <git-ref> renders version 4).
 python3 - "$ref" "$tmp/prod.yaml" "$tmp/prod-ref.yaml" "$tmp/new.yaml" "$tmp/old-harness.yaml" "$tmp/off.yaml" "$tmp/old.yaml" "$tmp/staging.yaml" "$tmp/staging-ref.yaml" "$tmp/staging-on.yaml" <<'PY'
-import sys, yaml, json, os, subprocess, copy, tempfile, shutil
+import sys, yaml, json, os, subprocess, copy, tempfile, shutil, re
 ref = sys.argv[1]
 def load(p): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(open(p)) if d}
 def loads(s): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(s) if d}
@@ -3971,7 +4008,7 @@ if HAVE:
         q = naila(r, show_places=True)
         want_ = json.loads(r[HC]["data"]["harness-setup.json"])["places"]
         if q.returncode != 0 or json.loads(q.stdout or "null") != want_: bad.append(f"{tag}: the {label} places parse as {(q.stdout or why(q)).strip()[:300]}, want {want_}")
-        if label != "staging (harness on)" and [x["conversation"] for x in want_] != ["naila", "pool"]: bad.append(f"{tag}: the {label} places are {want_}")   # Task 16: two
+        if label != "staging (harness on)" and [x["conversation"] for x in want_ if x["channel"] == "discord"] != ["naila", "pool"]: bad.append(f"{tag}: the {label} places are {want_}")   # Task 16: two on discord
     tag = "the built image's checkPlaces refuses a rendered place on a channel HARNESS_CHANNELS lacks and one of a retired role"
     bent = copy.deepcopy(prod); sp = json.loads(bent[HC]["data"]["harness-setup.json"]); sp["places"].append({"conversation": "naila", "channel": "slack", "ref": "C1"})
     bent[HC]["data"]["harness-setup.json"] = json.dumps(sp)
@@ -3982,7 +4019,7 @@ if HAVE:
         sp = json.loads(r[HC]["data"]["harness-setup.json"]); sp["places"].insert(-1, OLD_PLACE[w]); r[HC]["data"]["harness-setup.json"] = json.dumps(sp)
     bent = copy.deepcopy(prod); with_place(bent, "ops-oncall"); j = spec(bent); j["roles"] = [x for x in j["roles"] if x["id"] != "ops-oncall"]; j["retired"] = ["ops-oncall"]
     bent[HC]["data"]["harness-workers.json"] = json.dumps(j)
-    if "places: ops-oncall on discord names a retired role" not in (q := naila(bent)).stderr: bad.append(f"{tag}: ops-oncall retired with its place kept: exit {q.returncode} {why(q)!r}")
+    if not re.search(r"places: ops-oncall on (discord|web) names a retired role", (q := naila(bent)).stderr): bad.append(f"{tag}: ops-oncall retired with its place kept: exit {q.returncode} {why(q)!r}")
     tag = "the built image refuses a quarantined permanent role (the chart renders it) and a temporary job role"
     p = render(*roles_with(researcher={"lifecycle": "permanent", "hireable": None}))
     if p.returncode != 0: bad.append(f"{tag}: a permanent researcher fails the render (the rule is the core's): {p.stderr.strip()[-300:]}")
@@ -3993,7 +4030,7 @@ if HAVE:
         if x["id"] == "finance-advisor": x.update(lifecycle="temporary", hireable=False)
     bent[HC]["data"]["harness-workers.json"] = json.dumps(j)
     # phase 6 Task 13: its place (harness.places) is refused first (checkPlaces runs before checkSchedules, as in main.ts)
-    if "places: finance-advisor on discord names a temporary role" not in (q := naila(bent)).stderr:
+    if not re.search(r"places: finance-advisor on (discord|web) names a temporary role", (q := naila(bent)).stderr):   # the first of its places
         bad.append(f"{tag}: a temporary finance-advisor with its place is not refused for the place: exit {q.returncode} {why(q)!r}")
     sp = json.loads(bent[HC]["data"]["harness-setup.json"]); sp["places"] = [x for x in sp["places"] if x["conversation"] != "finance-advisor"]
     bent[HC]["data"]["harness-setup.json"] = json.dumps(sp)
@@ -5021,8 +5058,8 @@ for label, r, root, sub in PHASES:
     if fv.get("volumeMounts") != [{"name": "naila", "mountPath": "/naila", "readOnly": True}, {"name": "files-venv", "mountPath": "/venv"}, {"name": "files-tmp", "mountPath": "/tmp"}]: bad.append(f"files-venv mounts {fv.get('volumeMounts')!r} ({label})")
     names = [x["name"] for x in pod(r).get("initContainers", [])]
     # private files fix round 1 (M9): vault-private after naila-tools
-    if names != ["naila-tools", "vault-private", "sidecar-tokens", "files-venv"]: bad.append(f"the init containers are naila-tools, vault-private, sidecar-tokens and files-venv, in that order: {names} ({label})")
-    if [x["name"] for x in pod(r)["containers"]] != ["harness", "discord", "docs", "files", "login"]: bad.append(f"the containers are harness, discord, docs, files and login: {[x['name'] for x in pod(r)['containers']]} ({label})")
+    if names != ["naila-tools", "channel-data", "vault-private", "sidecar-tokens", "files-venv"]: bad.append(f"the init containers are naila-tools, channel-data (the web gateway's .channels/web), vault-private, sidecar-tokens and files-venv, in that order: {names} ({label})")
+    if [x["name"] for x in pod(r)["containers"]] != ["harness", "discord", "web", "docs", "files", "login"]: bad.append(f"the containers are harness, discord, web, docs, files and login: {[x['name'] for x in pod(r)['containers']]} ({label})")
     # the venv is written only by files-venv; every other container that mounts it reads it
     for x in pod(r)["containers"] + pod(r).get("initContainers", []):
         for m in x.get("volumeMounts", []):

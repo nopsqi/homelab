@@ -213,6 +213,7 @@
 {{- $ref := toString (index $.Values (toString .) | default "") }}
 {{- if not (regexMatch "^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+(:[A-Za-z0-9._-]{1,128})?(@sha256:[0-9a-f]{64})?$" $ref) }}{{ fail (printf "%s.gateway.imageValue: the top-level value %s must hold an image reference, got %q" $at (toString .) $ref) }}{{ end }}
 {{- $_ := set $gw "image" $ref }}
+{{- if has "IMAGE_TAG" $names }}{{ fail (printf "%s.gateway.env.IMAGE_TAG is set by the chart (gateway.imageValue's tag)" $at) }}{{ end }}
 {{- end }}
 {{- /* port: a gateway that serves the browser through the tunnel listens here (its PORT), behind a Service of its own,
        assistant-harness-<name>; the pod's other ports are taken (the core's 3100-3102, the login page's 8080 and 8081). */ -}}
@@ -665,6 +666,9 @@ spec:
             - { name: CORE_URL, value: "http://127.0.0.1:3100" }
             - name: GATEWAY_SECRET
               valueFrom: { secretKeyRef: { name: assistant-harness-secret, key: {{ $ch.secretKey | quote }} } }
+            {{- with .image }}{{ $tag := first (splitList "@" (last (splitList "/" .))) }}{{ if contains ":" $tag }}
+            - { name: IMAGE_TAG, value: {{ last (splitList ":" $tag) | quote }} }   # its own version, shown on the page's Settings
+            {{- end }}{{ end }}
             {{- with .port }}
             - { name: PORT, value: {{ . | quote }} }
             {{- end }}

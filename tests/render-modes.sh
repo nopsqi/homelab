@@ -1709,6 +1709,7 @@ else:
     if sorted((r["name"], r["key"]) for r in refs) != [("assistant-claude-secret", "ALLOWED_EMAIL"), ("assistant-harness-secret", "GATEWAY_WEB_SECRET")]: bad.append(f"web gateway: secrets {refs}")
     if wc.get("volumeMounts") != [{"name": "home", "mountPath": "/data", "subPath": ".channels/web"}]: bad.append(f"web gateway: mounts {wc.get('volumeMounts')}")
     if we.get("PORT", {}).get("value") != "8090": bad.append("web gateway: PORT is not 8090")
+    if we.get("IMAGE_TAG", {}).get("value") != wc["image"].split("@")[0].rsplit(":", 1)[-1]: bad.append(f"web gateway: IMAGE_TAG {we.get('IMAGE_TAG')} is not its image's tag")
     ws = test.get(("Service", "assistant-harness-web"))
     if not ws or [(x["port"], x["targetPort"]) for x in ws["spec"]["ports"]] != [(8090, 8090)]: bad.append("web gateway: no Service assistant-harness-web on 8090")
     np = test.get(("NetworkPolicy", "assistant-harness"))

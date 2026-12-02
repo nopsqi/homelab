@@ -1,5 +1,5 @@
 image:
-  tag: sha-827dbe7
+  tag: sha-9e270fe
 webGatewayImage: ghcr.io/nopsqi/naila-web:sha-486830b
 vault:
   mode: localPath

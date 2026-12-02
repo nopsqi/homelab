@@ -2666,6 +2666,11 @@ for label, path in zip(("test", "real", "two channels", "real, RC off"), sys.arg
             if k in envmap(c) and (c["name"] not in ("harness", "docs") or k == "DOCS_PORT"): bad.append(f"{tag}: {c['name']} has {k}")
     tag = f"Ruling 21: nothing in the harness pod names port 3002 (docs has no TCP listener) ({label})"
     if "3002" in json.dumps(r[H]["spec"]["template"]): bad.append(f"{tag}: the pod template holds 3002")
+    tag = f"the core waits up to 120s for a late finance service at start (naila services/start.ts), so no liveness or startup probe on harness may cut that short ({label})"
+    hc = next((c for c in ps["containers"] if c["name"] == "harness"), {})
+    for k in ("livenessProbe", "startupProbe"):
+        pr_ = hc.get(k)
+        if pr_ and pr_.get("initialDelaySeconds", 0) + pr_.get("periodSeconds", 10) * pr_.get("failureThreshold", 3) < 180: bad.append(f"{tag}: {k} {pr_!r} gives under 180s")
     tag = f"Ruling 21: docs' readiness and startup probes need its socket to accept ({label})"
     dc = next((c for c in ps["containers"] if c["name"] == "docs"), {})
     rp, sp = dc.get("readinessProbe") or {}, dc.get("startupProbe") or {}

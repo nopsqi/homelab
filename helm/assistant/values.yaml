@@ -347,7 +347,8 @@ harness:
         ceiling: tools
         servers:
           - { name: ops, transport: http, url: "http://assistant-ops:8080/mcp", bearer: MCP_OPS_TOKEN }
-      # The web and nothing else (WebSearch and WebFetch, through web-guard.mjs --by-worker): no server, not even the core's.
+      # The web and nothing else (WebSearch and WebFetch, through web-guard.mjs --by-worker), plus the core's web_download on
+      # its own /core-web endpoint with a per-run download token (naila sets it up per run): none of the core's other tools.
       # Not in workers[] above: no RC line, no direct line or channel of its own; only naila asks it. Its model is set here.
       # Temporary and hireable (spec 4, the core's rule for a quarantined role): naila hires it for one job, released after.
       - id: researcher

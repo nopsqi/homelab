@@ -109,7 +109,8 @@ try {
   const slots = process.env.HARNESS_WEB_SLOTS
   if (!plain(slots)) deny("This run has no web slots folder (HARNESS_WEB_SLOTS), so nothing may be written.")
   if (!statSync(slots).isDirectory()) deny("This run's web slots folder is missing, so nothing may be written.")
-  try { lstatSync(posix.join(slots, RESEARCHED_MARKER)); deny(RESEARCHED_TEXT) } catch (x) { if (x?.code !== 'ENOENT') throw x }
+  const researched = () => { try { lstatSync(posix.join(slots, RESEARCHED_MARKER)); deny(RESEARCHED_TEXT) } catch (x) { if (x?.code !== 'ENOENT') throw x } }
+  researched()
   if (t.startsWith('mcp__')) process.exit(0)   // a server's write tool, no marker: the run's settings decide
   if (t !== 'Write' && t !== 'Edit') deny('Not a write tool.')
   const p = e.tool_input?.file_path
@@ -148,7 +149,9 @@ try {
     if (!st.isFile() || st.nlink !== 1) deny('Only a plain file (one link) in your workspace may be overwritten.')
   }
   // the reads among these tools (naila HOOK_READS: Edit, MultiEdit) run only when the core allows them
-  if (t === 'Edit' || t === 'MultiEdit') { const why = await askCore(e); if (why !== undefined) deny(why) }
+  // review M3: an Edit's own read may be the one that taints (the core writes the marker before it allows), so the marker
+  // is looked at again after the core's allow
+  if (t === 'Edit' || t === 'MultiEdit') { const why = await askCore(e); if (why !== undefined) deny(why); researched() }
 } catch {
   deny('The write could not be checked, so it is refused.')
 }

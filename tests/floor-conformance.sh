@@ -118,8 +118,9 @@ cat > "$priv/core-stub.mjs" <<'EOF'
 // review I1 piece 2), never part of the chart. Its answer is keyed by the X-Run-Token the hook sends (its kind: the part
 // before the first colon); every request is logged (STUB_CORE_LOG, one JSON line, written before the answer) so the checks
 // see what each hook asked.
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { join } from 'node:path'
 const RPC = JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: 'internal error' }, id: null })
 const answers = {
   allow: [200, JSON.stringify({ decision: 'allow', researched: false })],
@@ -131,6 +132,8 @@ const answers = {
   'allow-201': [201, JSON.stringify({ decision: 'allow', researched: false })],
   'allow-text': [200, 'allow'],
 }
+// review M3: `taint:<slots folder>` reads web text: the core writes the run's researched marker there, then allows
+const taints = (token) => /^taint:\//.test(token) ? token.slice('taint:'.length) : undefined
 const server = createServer((req, res) => {
   let body = ''
   req.on('data', (x) => { body += x })
@@ -139,6 +142,11 @@ const server = createServer((req, res) => {
     appendFileSync(process.env.STUB_CORE_LOG, `${JSON.stringify({ token, method: req.method, url: req.url, type: req.headers['content-type'], auth: req.headers.authorization, body })}\n`)
     const kind = typeof token === 'string' ? token.replace(/:.*$/s, '') : ''
     if (kind === 'hang') return   // never answers
+    const slots = taints(token)
+    if (slots !== undefined) {
+      writeFileSync(join(slots, 'researched'), '')
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ decision: 'allow', researched: true }))
+    }
     const [status, text] = answers[kind] ?? [401, JSON.stringify({ decision: 'refuse', reason: 'unknown token' })]
     res.writeHead(status, { 'content-type': 'application/json' }).end(text)
   })
@@ -764,6 +772,16 @@ for (const b of bases) {
 {
   const b = bases.find((x) => x.c.tool === 'Edit')
   if (b) coreCheck({ ...b, c: { ...b.c, tool: 'MultiEdit' } }, 'MultiEdit (refused by the write guard itself)', { token: `allow:multi:${b.c.id}`, input: { file_path: b.input.file_path, edits: [] } }, 'deny', 0)
+}
+// review M3: an Edit whose own read taints (the core writes the researched marker, then allows) is refused as a researched
+// write: the write guard looks at the marker again after the core's allow
+{
+  const b = bases.find((x) => x.c.tool === 'Edit')
+  if (b) {
+    const slots = slotsWith()
+    const r = coreCheck(b, 'when its own read taints the run (the core writes the marker, then allows)', { token: `taint:${slots}`, env: { HARNESS_WEB_SLOTS: slots } }, 'deny', 1)
+    if (!r.stdout.includes(JSON.stringify(RESEARCHED_TEXT))) bad(`core-reads: ${b.hook} Edit that taints: printed ${r.stdout.trim()}, want the researched write refusal`)
+  }
 }
 // the RC lines' read guard and docs grant (no flags) never ask the core, a token in their env or not
 for (const b of bases.filter((x) => x.hook !== 'harness-write-guard.mjs')) {

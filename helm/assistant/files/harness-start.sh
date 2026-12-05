@@ -276,8 +276,9 @@ fs.writeFileSync(f, JSON.stringify(c, null, 2))' "$HOME/.claude.json" "$DOCS_BY_
 # phase. Read, Glob and Grep go through read-guard.mjs --by-origin (Ruling 16): of the uploads only the run's own channel's
 # folder, none without HARNESS_ORIGIN, as the core narrows each run's Read allow; `|| exit 2` makes a crash a block. WebFetch
 # and WebSearch go through web-guard.mjs --by-worker alone (a quarantined role's web, by the run's switches; the RC lines' entry, which refuses every
-# call, is dropped): it and the write guard get a 30 s timeout and onFailure "block", since Claude Code lets a call through
-# when a hook times out or fails otherwise (each guard also refuses by itself after 15 s). Workers by plan Task 13: the read,
+# call, is dropped): it, the write guard, the read guard and the docs grant (the last two since the downloads Part C fix
+# round, I1) get a 30 s timeout and onFailure "block", since Claude Code lets a call through when a hook times out or fails
+# otherwise (each guard also refuses by itself after 15 s). Workers by plan Task 13: the read,
 # write and docs hooks also take --private-root <VAULT_ROOT>/Private (after --by-origin, after --root, and after --root before
 # --desk/--exclude): every role but a private one in its own folder there is kept out of it, and no search starts at the vault
 # root or above Private. Test
@@ -322,8 +323,9 @@ if (pre.some(every)) { console.error("harness-start: settings.json has a PreTool
 s.hooks.PreToolUse = pre.filter((e) => !/docs|Write|Edit|Read|Glob|Grep|WebFetch|WebSearch/.test(e.matcher))
 // workers by plan Task 13: every vault hook takes the private folders of the roles, <VAULT_ROOT>/Private, at a fixed position
 // security review I1, piece 2b: and --core-reads <the core endpoint /core-reads> right after it, on the three hooks that read
-s.hooks.PreToolUse.push({ matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2` }] })
-s.hooks.PreToolUse.push({ matcher: "mcp__docs__convert", hooks: [{ type: "command", command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private --core-reads ${coreReads}${docsDesk}${docsExclude} || exit 2` }] })
+// downloads Part C fix round, I1: every guard hook (read, docs, write, web) gets the 30 s timeout and onFailure "block"
+s.hooks.PreToolUse.push({ matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
+s.hooks.PreToolUse.push({ matcher: "mcp__docs__convert", hooks: [{ type: "command", command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private --core-reads ${coreReads}${docsDesk}${docsExclude} || exit 2`, timeout: 30, onFailure: "block" }] })
 s.hooks.PreToolUse.push({ matcher: "^(Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__.*)$", hooks: [{ type: "command", command: `node /config/harness-write-guard.mjs --root ${root}/${workspaces} --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
 s.hooks.PreToolUse.push({ matcher: "WebFetch|WebSearch", hooks: [{ type: "command", command: "node /config/web-guard.mjs --by-worker || exit 2", timeout: 30, onFailure: "block" }] })
 fs.writeFileSync(dst, JSON.stringify(s, null, 2))' /config/settings.json /config/harness-settings.json "$C/settings.json" "$HARNESS_PHASE" "$VAULT_ROOT" /config/docs-grant.mjs "$C/uploads" "${VAULT_EXCLUDE:-}" "$TEST_FOLDER" "$FINANCE_FOLDER" "$WORKSPACES" "${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"
@@ -334,8 +336,9 @@ fs.writeFileSync(dst, JSON.stringify(s, null, 2))' /config/settings.json /config
 # propose_capability_change and the self_note tools; engine_info and undo_vault_change come per run, naila only); Write, Edit, MultiEdit, NotebookEdit and the vault and finance-notes servers' write tools go through the write guard rooted at this phase's workspace root (it refuses them all in a run marked researched);
 # Read, Glob and Grep through the read guard narrowed to the run's origin channel (--by-origin, Ruling 16); the read, docs and
 # write guards each asking the core on 127.0.0.1:CORE_TOOLS_PORT (--core-reads, security review I1 piece 2b); WebFetch and
-# WebSearch through the web guard deciding by the run's switches (--by-worker), it and the write guard with a 30 s timeout and onFailure
-# block, and each of those hook objects holds exactly type, command, timeout and onFailure (no async, asyncRewake or if); for
+# WebSearch through the web guard deciding by the run's switches (--by-worker), it, the write guard, the read guard and the docs
+# grant with a 30 s timeout and onFailure block, and each of those hook objects holds exactly type, command, timeout and
+# onFailure (no async, asyncRewake or if); for
 # a layer hook that names a timeout or onFailure, the hook object carries exactly that. Phase 2: the image's
 # claude-code adapter states what these static settings must hold for every run (CLAUDE_STATIC_LAYER, compile.js): each of its
 # denies, and for each of its hooks every tool of the matcher hooked by exactly one command, matching the hook's regex. An image
@@ -410,8 +413,8 @@ if (missing.length) fail(`the runs\x27 settings do not deny the floor: ${missing
 const extra = allow.filter((r) => !h.allow.includes(r) || !/^mcp__core__[a-z_]+$/.test(r))
 if (extra.length) fail(`the static allow holds more than the core tools: ${extra.join(", ")}`)
 const guard = `node /config/harness-write-guard.mjs --root ${root}/${workspaces} --private-root ${root}/Private --core-reads ${coreReads} || exit 2`
-// the write and web guards: a 30 s timeout well above the 15 s deadline of each guard, and a guard that fails (times out,
-// crashes, prints no verdict) blocks the call (onFailure "block"; without it Claude Code lets the call through)
+// every guard (write, web, read, docs): a 30 s timeout well above the 15 s deadline of each guard, and a guard that fails
+// (times out, crashes, prints no verdict) blocks the call (onFailure "block"; without it Claude Code lets the call through)
 const blocks = (h) => h.timeout === 30 && h.onFailure === "block"
 // and nothing else on the hook object: async (run in the background, its verdict ignored), asyncRewake or if (run only when
 // a condition holds) would each let a call through unguarded
@@ -431,6 +434,8 @@ for (const t of ["WebFetch", "WebSearch"]) {
 }
 const rguard = `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`
 for (const t of ["Read", "Glob", "Grep"]) { const c = hooked(t); if (c.length !== 1 || c[0] !== rguard) fail(`${t} does not go through the read guard narrowed to the run\x27s origin, kept out of the private folders and asking the core (read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads})`) }
+// downloads Part C fix round, I1: the read guard and the docs grant block when they fail, as the write and web guards do
+for (const t of ["Read", "Glob", "Grep", "mcp__docs__convert"]) { const c = hooksOf(t); if (!blocks(c[0])) fail(`${t}\x27s guard has no 30 s timeout with onFailure block`); exact(t, c[0]) }
 })().catch((e) => fail(e.message))' "$C/settings.json" "$HARNESS_PHASE" "$VAULT_ROOT" /config/harness-settings.json /naila/packages/harness/dist/capabilities.js /naila/packages/harness/dist/providers/claude-code/compile.js "$SERVICES_JS" "$TEST_FOLDER" "$WORKSPACES" "${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"
 
 # The work dirs are prepare.js's (above), the lead's named by the spec (its one role with lead: true); the finance notes

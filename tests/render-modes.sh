@@ -195,9 +195,10 @@ export FLOOR_DENY='["Bash","NotebookEdit","Agent","Task","Workflow","TaskStop","
 # CLAUDE_STATIC_LAYER (up to naila 8346393; /run/provider-keys since cbbede6; /run/files-token and /run/files-sock since file actions; the researcher's web and write hooks, their 30 s
 # timeout and onFailure block, since the researcher branch; the write guard's root pinned only to end in /Workspace since pure-core
 # phase 4, call 15: the profile names the system folder; every vault hook's --private-root <root>/Private since workers by plan Task 11;
-# then --core-reads http://127.0.0.1:<port>/core-reads since downloads Part C piece 2b): the denies and the guard hooks (matcher, command regex source, pins) harness-start's
+# then --core-reads http://127.0.0.1:<port>/core-reads since downloads Part C piece 2b; the read and docs hooks' 30 s timeout and
+# onFailure block since its fix round, I1): the denies and the guard hooks (matcher, command regex source, pins) harness-start's
 # settings check takes from the image. With NAILA_WORKTREE the built dist export must equal it. A change there changes this.
-export CLAUDE_STATIC_LAYER='{"deny":["Read(//run/docs-token/**)","Edit(//run/docs-token/**)","Write(//run/docs-token/**)","Read(//run/docs-sock/**)","Edit(//run/docs-sock/**)","Write(//run/docs-sock/**)","Read(//run/files-token/**)","Edit(//run/files-token/**)","Write(//run/files-token/**)","Read(//run/files-sock/**)","Edit(//run/files-sock/**)","Write(//run/files-sock/**)","Read(//run/provider-keys/**)","Edit(//run/provider-keys/**)","Write(//run/provider-keys/**)"],"hooks":[{"matcher":"Read|Glob|Grep","command":"^node \\/config\\/read-guard\\.mjs --by-origin --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$"},{"matcher":"Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__write_note|mcp__finance-notes__edit_note","command":"harness-write-guard\\.mjs --root \\S+\\/Workspace --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$","timeout":30,"onFailure":"block"},{"matcher":"mcp__docs__convert","command":"docs-grant\\.mjs --by-caps --uploads \\S+ --root \\S+ --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads( |$)"},{"matcher":"WebFetch|WebSearch","command":"^node \\/config\\/web-guard\\.mjs --by-worker \\|\\| exit 2$","timeout":30,"onFailure":"block"}]}'
+export CLAUDE_STATIC_LAYER='{"deny":["Read(//run/docs-token/**)","Edit(//run/docs-token/**)","Write(//run/docs-token/**)","Read(//run/docs-sock/**)","Edit(//run/docs-sock/**)","Write(//run/docs-sock/**)","Read(//run/files-token/**)","Edit(//run/files-token/**)","Write(//run/files-token/**)","Read(//run/files-sock/**)","Edit(//run/files-sock/**)","Write(//run/files-sock/**)","Read(//run/provider-keys/**)","Edit(//run/provider-keys/**)","Write(//run/provider-keys/**)"],"hooks":[{"matcher":"Read|Glob|Grep","command":"^node \\/config\\/read-guard\\.mjs --by-origin --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$","timeout":30,"onFailure":"block"},{"matcher":"Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__write_note|mcp__finance-notes__edit_note","command":"harness-write-guard\\.mjs --root \\S+\\/Workspace --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$","timeout":30,"onFailure":"block"},{"matcher":"mcp__docs__convert","command":"docs-grant\\.mjs --by-caps --uploads \\S+ --root \\S+ --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads( |$)","timeout":30,"onFailure":"block"},{"matcher":"WebFetch|WebSearch","command":"^node \\/config\\/web-guard\\.mjs --by-worker \\|\\| exit 2$","timeout":30,"onFailure":"block"}]}'
 # The core tools every run has, verbatim from naila packages/harness/src/capabilities.ts CORE_ALWAYS_TOOLS (up to 8346393;
 # capability-ids.ts since, re-exported; plan 7b Tasks 13-14, naila 3ee73ee: standing_save, standing_remove and history_search):
 # harness-start's settings check requires harness-settings.json's allow to be exactly these plus propose_plan and ask_worker
@@ -1239,7 +1240,8 @@ for ph, r in (("test", test), ("real", real)):
         if hooked(tool) != ["node /config/web-guard.mjs --by-worker || exit 2"]: bad.append(f"researcher: {tag}: the merged settings hook {tool} with {hooked(tool)}, want the web guard once, by worker")
     if any(h.get("command") == "node /config/web-guard.mjs" for e in pre for h in e["hooks"]): bad.append(f"researcher: {tag}: the RC entry (web-guard.mjs with no flag) is still in the harness settings")
     hobj = lambda tool: [h for e in pre if e.get("matcher") in (None, "", "*") or re.fullmatch(f"(?:{e['matcher']})", tool) for h in e["hooks"]]
-    for tool in ("WebFetch", "WebSearch", "Write", "Edit", "MultiEdit", "NotebookEdit", "mcp__vault__write_inbox", "mcp__vault__append_daily", "mcp__vault__workers_write", "mcp__finance-notes__write_note", "mcp__finance-notes__edit_note"):
+    # downloads Part C fix round, I1: and so do the read hook (Read, Glob, Grep) and the docs hook (convert)
+    for tool in ("WebFetch", "WebSearch", "Write", "Edit", "MultiEdit", "NotebookEdit", "mcp__vault__write_inbox", "mcp__vault__append_daily", "mcp__vault__workers_write", "mcp__finance-notes__write_note", "mcp__finance-notes__edit_note", "Read", "Glob", "Grep", "mcp__docs__convert"):
         hs_ = hobj(tool)
         if len(hs_) != 1 or hs_[0].get("timeout") != 30 or hs_[0].get("onFailure") != "block": bad.append(f"researcher: {tag}: the {tool} hook is {hs_}, want one with timeout 30 and onFailure block")
     # harness-start's own check, run as rendered: it passes these settings and fails each weakened copy
@@ -1406,6 +1408,12 @@ for ph, r in (("test", test), ("real", real)):
                            ("the web hook without onFailure block", lambda x: [h.pop("onFailure", None) for h in hooks_with(x, "web-guard")], ["onFailure none", OLDER]),
                            ("the write hook without its timeout", lambda x: [h.pop("timeout", None) for h in hooks_with(x, "write-guard")], ["timeout none", OLDER]),
                            ("the write hook without onFailure block", lambda x: [h.pop("onFailure", None) for h in hooks_with(x, "write-guard")], ["onFailure none", OLDER]),
+                           # downloads Part C fix round, I1: the read and docs hooks carry the same pins (the image's layer names them)
+                           ("the read hook without its timeout", lambda x: [h.pop("timeout", None) for h in hooks_with(x, "read-guard")], ["Read's hook has timeout none", OLDER]),
+                           ("the read hook without onFailure block", lambda x: [h.pop("onFailure", None) for h in hooks_with(x, "read-guard")], ["Read's hook has onFailure none", OLDER]),
+                           ("the read hook on Claude Code's default timeout (600 s)", lambda x: [h.__setitem__("timeout", 600) for h in hooks_with(x, "read-guard")], ["timeout 600", OLDER]),
+                           ("the docs hook without its timeout", lambda x: [h.pop("timeout", None) for h in hooks_with(x, "docs-grant")], ["mcp__docs__convert's hook has timeout none", OLDER]),
+                           ("the docs hook without onFailure block", lambda x: [h.pop("onFailure", None) for h in hooks_with(x, "docs-grant")], ["mcp__docs__convert's hook has onFailure none", OLDER]),
                            ("the write hook in its pre-researcher form (Write|Edit|NotebookEdit)", lambda x: [e.__setitem__("matcher", "Write|Edit|NotebookEdit") for e in x["hooks"]["PreToolUse"] if "write-guard" in json.dumps(e)], ["MultiEdit is not hooked", OLDER]),
                            ("the write hook without the servers' write tools", lambda x: [e.__setitem__("matcher", "^(Write|Edit|MultiEdit|NotebookEdit)$") for e in x["hooks"]["PreToolUse"] if "write-guard" in json.dumps(e)], ["mcp__vault__write_inbox is not hooked", OLDER])):
         p = run_check(weaken(w_))
@@ -1414,13 +1422,16 @@ for ph, r in (("test", test), ("real", real)):
     # researcher Task 12 (Task 11 Minor 1): the web and write hook objects hold exactly type, command, timeout and onFailure;
     # async (its verdict ignored), asyncRewake or if (run only when a condition holds) would let a call through
     KEYS = "want exactly type, command, timeout and onFailure"
-    if sorted(hooks_with(s, "web-guard")[0]) != ["command", "onFailure", "timeout", "type"] or any(sorted(h) != ["command", "onFailure", "timeout", "type"] for h in hooks_with(s, "write-guard")):
-        bad.append(f"{tag2}: the merged settings' web or write hook object holds other keys than type, command, timeout and onFailure")
+    if sorted(hooks_with(s, "web-guard")[0]) != ["command", "onFailure", "timeout", "type"] or any(sorted(h) != ["command", "onFailure", "timeout", "type"] for g_ in ("write-guard", "read-guard", "docs-grant") for h in hooks_with(s, g_)):
+        bad.append(f"{tag2}: the merged settings' web, write, read or docs hook object holds other keys than type, command, timeout and onFailure")
     for what, w_, says in (("the web hook async", lambda x: [h.__setitem__("async", True) for h in hooks_with(x, "web-guard")], ["WebFetch's hook has the keys async,command,onFailure,timeout,type", KEYS]),
                            ("the web hook with asyncRewake", lambda x: [h.__setitem__("asyncRewake", True) for h in hooks_with(x, "web-guard")], ["asyncRewake", KEYS]),
                            ("the web hook with an if condition", lambda x: [h.__setitem__("if", "WebFetch(https://*)") for h in hooks_with(x, "web-guard")], ["if,onFailure", KEYS]),
                            ("the write hook async", lambda x: [h.__setitem__("async", True) for h in hooks_with(x, "write-guard")], ["Write's hook has the keys async,command,onFailure,timeout,type", KEYS]),
-                           ("the write hook with an if condition", lambda x: [h.__setitem__("if", "Write(/tmp/**)") for h in hooks_with(x, "write-guard")], ["if,onFailure", KEYS])):
+                           ("the write hook with an if condition", lambda x: [h.__setitem__("if", "Write(/tmp/**)") for h in hooks_with(x, "write-guard")], ["if,onFailure", KEYS]),
+                           ("the read hook async", lambda x: [h.__setitem__("async", True) for h in hooks_with(x, "read-guard")], ["Read's hook has the keys async,command,onFailure,timeout,type", KEYS]),
+                           ("the read hook with an if condition", lambda x: [h.__setitem__("if", "Read(/tmp/**)") for h in hooks_with(x, "read-guard")], ["if,onFailure", KEYS]),
+                           ("the docs hook async", lambda x: [h.__setitem__("async", True) for h in hooks_with(x, "docs-grant")], ["mcp__docs__convert's hook has the keys async,command,onFailure,timeout,type", KEYS])):
         p = run_check(weaken(w_))
         if p.returncode == 0: bad.append(f"{tag2}: harness-start's check accepts {what}")
         elif not all(x_ in p.stderr for x_ in says): bad.append(f"{tag2}: with {what} the start fails without saying {says}: {p.stderr.strip()}")
@@ -3350,7 +3361,8 @@ else:
 
 # call 9: the settings harness-start writes are byte-identical to the SETTINGS_REF chart's (default aefa661), both phases,
 # but for the static allow's memory tools (plan 7b Task 18), every vault hook's --private-root (workers by plan Task 13) and,
-# right after it, its --core-reads (security review I1, piece 2b: the core on the harness container's CORE_TOOLS_PORT)
+# right after it, its --core-reads (security review I1, piece 2b: the core on the harness container's CORE_TOOLS_PORT), and the
+# read and docs hooks' 30 s timeout and onFailure block (downloads Part C fix round, I1)
 tag = f"the rendered settings.json is byte-identical to the SETTINGS_REF ({sref}) chart's"
 UNDO_LINE = b'      "mcp__core__self_note_undo"\n'
 MEMORY_LINES = b'      "mcp__core__self_note_undo",\n      "mcp__core__standing_save",\n      "mcp__core__standing_remove",\n      "mcp__core__history_search"\n'
@@ -3391,8 +3403,11 @@ for ph, now_, then_ in (("test", test, srt), ("real", real, srr)):
     t_, nr_ = re.subn(r"read-guard\.mjs --by-origin \|\| exit 2", f"read-guard.mjs --by-origin --private-root {pr_} || exit 2", t_)
     t_, nw_ = re.subn(r"(harness-write-guard\.mjs --root \S+) \|\| exit 2", lambda m_: f"{m_.group(1)} --private-root {pr_} || exit 2", t_)
     if nr_ != 1 or nw_ != 1: bad.append(f"{tag}: the ref's settings have {nr_} read guards and {nw_} write guards ({ph} phase)")
+    # downloads Part C fix round, I1: and the read and docs hook objects' 30 s timeout and onFailure block, right after the command
+    t_, np_ = re.subn(r'^( *)("command": "[^"\n]*/(?:read-guard|docs-grant)\.mjs [^"\n]*\|\| exit 2")\n', lambda m_: f'{m_.group(1)}{m_.group(2)},\n{m_.group(1)}"timeout": 30,\n{m_.group(1)}"onFailure": "block"\n', t_, flags=re.M)
+    if np_ != 2: bad.append(f"{tag}: the ref's settings have {np_} read and docs hook commands to pin, want 2 ({ph} phase)")
     if n_ != 1: bad.append(f"{tag}: the ref's settings have {n_} docs hooks ({ph} phase)")
-    elif t_.count(UNDO_LINE.decode()) != 1 or a != t_.replace(UNDO_LINE.decode(), MEMORY_LINES.decode()).encode(): bad.append(f"{tag}: they differ beyond the files sidecar's six denies, the docs hook's --desk and the allow's memory tools after self_note_undo ({ph} phase): {' | '.join(l for l in __import__('difflib').unified_diff(t_.replace(UNDO_LINE.decode(), MEMORY_LINES.decode()).splitlines(), a.decode().splitlines(), n=0, lineterm='') if l[:1] in '+-')[:600]}")
+    elif t_.count(UNDO_LINE.decode()) != 1 or a != t_.replace(UNDO_LINE.decode(), MEMORY_LINES.decode()).encode(): bad.append(f"{tag}: they differ beyond the files sidecar's six denies, the docs hook's --desk, the read and docs hooks' timeout and onFailure and the allow's memory tools after self_note_undo ({ph} phase): {' | '.join(l for l in __import__('difflib').unified_diff(t_.replace(UNDO_LINE.decode(), MEMORY_LINES.decode()).splitlines(), a.decode().splitlines(), n=0, lineterm='') if l[:1] in '+-')[:600]}")
 
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)

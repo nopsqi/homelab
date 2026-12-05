@@ -25,7 +25,8 @@
 // so one the checks above let through is asked of the core first (askCore below, as the read guard asks), and goes ahead only
 // when the core allows it. MultiEdit is refused before that; Write and the servers' tools read nothing and never ask.
 // Claude Code lets a call through when a hook times out (unless the settings say onFailure "block", which harness-start.sh
-// sets), so this hook also stops itself: if its input has not ended within DEADLINE_MS it refuses with exit 2.
+// sets), so this hook also stops itself: if it has not decided within DEADLINE_MS (its input, the core's question on an Edit,
+// anything else) it refuses with exit 2.
 import { lstatSync, realpathSync, statSync } from 'node:fs'
 import { posix } from 'node:path'
 
@@ -44,14 +45,16 @@ const deny = (why) => {
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }))
   process.exit(0)
 }
-/** The hook's own hard deadline, well inside the settings' hook timeout (30 s). Unref'd: it never keeps a decided hook alive. */
+/** The hook's own hard deadline, well inside the settings' hook timeout (30 s), armed before the input is read and kept
+ *  through the core's question (downloads Part C fix round, I1). Not unref'd (as web-guard.mjs's): each path ends with its own
+ *  exit, so it never keeps a decided hook alive. */
 const DEADLINE_MS = 15000
 const DEADLINE_TEXT = 'The write check took too long, so the write is refused.'
 setTimeout(() => {
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: DEADLINE_TEXT } }))
   console.error(DEADLINE_TEXT)
   process.exit(2)
-}, DEADLINE_MS).unref()
+}, DEADLINE_MS)
 // Security review I1, piece 2b: before a read runs, the hook asks the core (naila Engine.hookRead): POST --core-reads URL (a
 // plain http://127.0.0.1:<port>/core-reads: harness-start.sh renders it from CORE_TOOLS_PORT) with the run's own token
 // (X-Run-Token: HARNESS_RUN_TOKEN, which the core sets for every run, the researcher's too) and {tool, input, cwd}: the
@@ -150,3 +153,4 @@ try {
   deny('The write could not be checked, so it is refused.')
 }
 // inside the workspace: no decision, the run's settings decide
+process.exit(0)

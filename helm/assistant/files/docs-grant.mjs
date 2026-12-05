@@ -32,11 +32,26 @@
 // file there, whatever root would hold it. A missing, empty, relative or dotted DIR denies everything, uploads included.
 // --core-reads URL (security review I1, piece 2b; required with --by-caps): a conversion the checks above allow is asked of the
 // core first (askCore below), before any grant, and goes ahead only when the core allows it; anything else is a deny.
+// Its own deadline (DEADLINE_MS, downloads Part C fix round, I1): it refuses with exit 2 when it has not decided within 15 s.
 // --exclude DIR[,DIR…] (the real phase: /vault/Harness-test) denies every path that is, after resolving symlinks and `..`,
 // under one of those dirs, compared case-insensitively (the vault may be a case-insensitive share). It fails closed too: an
 // empty or relative entry, or a path that can't be resolved, is a deny.
 import { chmodSync, realpathSync, statSync } from 'node:fs'
 import { dirname, posix } from 'node:path'
+
+/** The hook's own hard deadline (downloads Part C fix round, I1, as web-guard.mjs's), armed before anything else and well
+ *  inside the settings' hook timeout (30 s, onFailure block): Claude Code lets a call through when a hook times out, so
+ *  whatever holds this one up (its input never ending, node starting under memory pressure, the core's question) it refuses
+ *  the conversion by itself, with exit 2 (a block whatever the output). Not unref'd: each path ends with its own exit. A synchronous
+ *  stall (realpathSync on a hung share) holds the timer too: in the harness runs one that ends after the deadline refuses at
+ *  the core's question (the first await after it), and one past 30 s is the settings' onFailure block. */
+const DEADLINE_MS = 15000
+const DEADLINE_TEXT = 'The conversion check took too long, so the conversion is refused.'
+setTimeout(() => {
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: DEADLINE_TEXT } }))
+  console.error(DEADLINE_TEXT)
+  process.exit(2)
+}, DEADLINE_MS)
 
 const UPLOADS = '/home/claude/.claude/uploads'
 /** naila's PRIVATE_REFUSAL (packages/harness/src/floor/paths.ts), word for word. */
@@ -156,3 +171,4 @@ try {
     for (let d = dirname(real); d.startsWith(UPLOADS + '/'); d = dirname(d)) chmodSync(d, statSync(d).mode & 0o7777 | 0o050)
   }
 } catch { /* nothing granted: the sidecar reports what it can't read */ }
+process.exit(0)   // decided (the deadline's timer would hold the process)

@@ -17,6 +17,7 @@
 // every call.
 // --core-reads URL (security review I1, piece 2b; the harness runs, required with --by-origin or --private-root): a call the
 // checks below would let through is asked of the core first (askCore below), and runs only when the core allows it.
+// Its own deadline (DEADLINE_MS, downloads Part C fix round, I1): it refuses with exit 2 when it has not decided within 15 s.
 // Fix round 2 of batch D: with --by-origin (or --private-root) a run reads only its own session's tool-results:
 // ~/.claude/projects/<P>/<session_id>/tool-results/, where <P> is the folder of its transcript and both come from Claude
 // Code's own hook input (transcript_path ~/.claude/projects/<P>/<session_id>.jsonl, session_id), never from the model. Each
@@ -24,6 +25,20 @@
 // role's) above all. Hook input without them, or not of that shape, opens no tool-results. Without flags as before.
 import { realpathSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
+
+/** The hook's own hard deadline (downloads Part C fix round, I1, as web-guard.mjs's), armed before anything else and well
+ *  inside the settings' hook timeout (30 s, onFailure block): Claude Code lets a call through when a hook times out, so
+ *  whatever holds this one up (its input never ending, node starting under memory pressure, the core's question) it refuses
+ *  the read by itself, with exit 2 (a block whatever the output). Not unref'd: each path ends with its own exit. A synchronous
+ *  stall (realpathSync on a hung share) holds the timer too: in the harness runs one that ends after the deadline refuses at
+ *  the core's question (the first await after it), and one past 30 s is the settings' onFailure block. */
+const DEADLINE_MS = 15000
+const DEADLINE_TEXT = 'The read check took too long, so the read is refused.'
+setTimeout(() => {
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: DEADLINE_TEXT } }))
+  console.error(DEADLINE_TEXT)
+  process.exit(2)
+}, DEADLINE_MS)
 
 const CLAUDE = '/home/claude/.claude'
 const byOrigin = process.argv.includes('--by-origin')
@@ -131,3 +146,4 @@ else if (PR && e.tool_name !== 'Read' && (() => { const r = searchRoot(); return
 else if (PR && [...raw, ...paths].some(othersPrivate)) deny(PRIVATE_TEXT)
 // the harness runs: what the checks above let through runs only when the core allows it (a deny stays a deny)
 if (!denied && needPrivate) { const why = await askCore(e); if (why !== undefined) deny(why) }
+process.exit(0)   // decided (the deadline's timer would hold the process)

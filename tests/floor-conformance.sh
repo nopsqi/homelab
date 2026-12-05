@@ -57,12 +57,18 @@
 #    --core-reads; each non-allow answer (400, 401, 500, 413, a JSON-RPC error body with 200, a refuse with 200, 201, text);
 #    no core listening; and a core that never answers (refused at about 10 s, inside the 15 s deadline). MultiEdit is refused
 #    before any question, and the RC lines' hooks (no flags) never ask;
-#  - it checks that harness-start.sh and claude.yaml still render those hook commands (the web and write hooks with their
-#    30 s timeout and onFailure block), and that web-guard.mjs carries naila's
+#  - downloads Part C fix round, I1: the read guard, the docs grant and the write guard (Edit and MultiEdit) each refuse by
+#    themselves at their own 15 s deadline (DEADLINE_MS, armed before the input is read, never unref'd), exit 2, a deny and
+#    "took too long": with an input that never ends; with an input that ends at 6 s and a core that never answers (the deadline
+#    outlives the question); and after a first realpathSync stalled for 17 s (a hung share: a stall that ends late never lets
+#    the read through);
+#  - it checks that harness-start.sh and claude.yaml still render those hook commands (the web, write, read and docs hooks with
+#    their 30 s timeout and onFailure block), and that web-guard.mjs carries naila's
 #    web-rules block byte for byte (the text between the web-rules:begin and web-rules:end lines, each once in both files, read
 #    from the source packages/harness/src/floor/web-rules.ts, so no build of naila is needed and a stale dist can't hide a drift).
 # Node (and helm with python3's yaml to render the prod setup) only: no containers, no network but the stub core on 127.0.0.1. The two hang cases and the deadline checks wait for real (about 5 s, 5 s and 15 s,
-# the two deadlines at once; the core that never answers, about 10 s, all hooks at once).
+# the two deadlines at once; the core that never answers, about 10 s, all hooks at once; the read hooks' deadlines, about
+# 15 to 17 s, all at once).
 set -euo pipefail
 naila="${1:?usage: tests/floor-conformance.sh <naila-dir>}"
 repo="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -207,8 +213,8 @@ if (typeof LEAD !== 'string') { bad('the role fixtures have no lead'); process.e
 const start = readFileSync(join(FILES, 'harness-start.sh'), 'utf8'), claudeYaml = readFileSync(join(repo, 'helm/assistant/templates/claude.yaml'), 'utf8')
 const WRITE_MATCHER = '^(Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__.*)$'
 for (const [file, text, s] of [
-  ['harness-start.sh', start, 'command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`'],
-  ['harness-start.sh', start, 'command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private --core-reads ${coreReads}${docsDesk}${docsExclude} || exit 2`'],
+  ['harness-start.sh', start, 'matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }]'],
+  ['harness-start.sh', start, 'matcher: "mcp__docs__convert", hooks: [{ type: "command", command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private --core-reads ${coreReads}${docsDesk}${docsExclude} || exit 2`, timeout: 30, onFailure: "block" }]'],
   ['harness-start.sh', start, '"${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"'],
   ['harness-start.sh', start, 'const docsExclude = excluded.length ? ` --exclude ${excluded.map((x) => `${root}/${x}`).join(",")}` : ""'],
   ['harness-start.sh', start, 'const docsDesk = desk ? ` --desk ${desk}` : ""'],
@@ -216,6 +222,14 @@ for (const [file, text, s] of [
   ['harness-start.sh', start, 'matcher: "WebFetch|WebSearch", hooks: [{ type: "command", command: "node /config/web-guard.mjs --by-worker || exit 2", timeout: 30, onFailure: "block" }]'],
   ['claude.yaml', claudeYaml, '"matcher": "WebFetch|WebSearch", "hooks": [{ "type": "command", "command": "node /config/web-guard.mjs" }]'],
 ]) if (!text.includes(s)) bad(`${file} no longer renders ${s}`)
+// Downloads Part C fix round, I1: each guard names its own 15 s deadline (refusing with exit 2, checked below by running it),
+// armed before its input is read and never unref'd, so a guard that has decided ends by its own exit
+for (const g of ['read-guard.mjs', 'docs-grant.mjs', 'harness-write-guard.mjs', 'web-guard.mjs']) {
+  const src = readFileSync(join(FILES, g), 'utf8'), at = src.indexOf('\nconst DEADLINE_MS = 15000\n'), stdin = src.indexOf('for await (const chunk of process.stdin)')
+  if (at < 0 || src.indexOf('\nconst DEADLINE_MS', at + 1) >= 0) bad(`${g} has no one DEADLINE_MS of 15000`)
+  else if (stdin >= 0 && stdin < at) bad(`${g} arms its deadline after it reads its input`)
+  if (/DEADLINE_MS\)\.unref\(\)/.test(src)) bad(`${g}'s deadline is unref'd`)
+}
 
 // Security review I1, piece 2b: the harness's read hooks ask the core before a read runs (POST /core-reads, the run's token
 // as X-Run-Token, {tool, input: its file_path, path and pattern alone, cwd}) and let it run only on 200 with decision allow.
@@ -776,7 +790,63 @@ await Promise.all(bases.map((b) => new Promise((resolve) => {
     resolve()
   })
 })))
-console.log(`${cn} homelab-only core-reads checks run (${bases.map((b) => `${b.hook} ${b.c.tool}`).join(', ')})`)
+// Downloads Part C fix round, I1: Claude Code lets a call through when a hook times out (unless its settings say onFailure
+// "block", which harness-start.sh sets on each), so each read hook also stops itself as the web guard does: whatever holds it
+// up, it refuses by itself at its own 15 s deadline (DEADLINE_MS, well inside the settings' 30 s timeout), with exit 2 (a
+// block whatever the output), a deny, and "took too long" on stderr. All at once:
+//  - its input never ends (stdin stays open): the read guard's Read, the docs grant's convert, the write guard's Edit and
+//    MultiEdit;
+//  - its input ends at 6 s and the core then never answers: the deadline stays armed through the question, so it fires at
+//    15 s, before the question's own 10 s timeout would (16 s);
+//  - its first realpathSync stalls for 17 s (a hung vault share; a preload holds it with Atomics.wait): no timer can fire
+//    while the thread is blocked, and only the settings' onFailure "block" covers a stall past 30 s, but one that ends after
+//    the deadline must still refuse, never let the read through late.
+const stall = join(mkdtempSync(join(tmpdir(), 'stall-')), 'stall.mjs')
+writeFileSync(stall, `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const real = fs.realpathSync
+let held = false
+fs.realpathSync = function (...a) {
+  // the hook's own first call (not the loader's, on a module file)
+  if (!held && !/\\.m?js$/.test(String(a[0]))) { held = true; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.STALL_MS)) }
+  return real.apply(this, a)
+}
+syncBuiltinESMExports()
+`)
+const late = (b, what, o) => new Promise((resolve) => {
+  cn++
+  const t0 = Date.now(), env = { ...b.env, HARNESS_RUN_TOKEN: o.token, ...(o.env ?? {}) }
+  const child = spawn(process.execPath, [...(o.pre ?? []), join(FILES, b.hook), ...b.args], { cwd: b.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
+  let so = '', se = ''
+  child.stdout.on('data', (x) => { so += x }); child.stderr.on('data', (x) => { se += x })
+  const full = JSON.stringify({ tool_name: o.tool ?? b.c.tool, tool_input: o.input ?? b.input, cwd: b.cwd })
+  if (o.part !== undefined) child.stdin.write(o.part)   // part of a call, and never the end of it
+  const later = o.part !== undefined ? undefined : setTimeout(() => child.stdin.end(full), o.after ?? 0)
+  const kill = setTimeout(() => child.kill('SIGKILL'), 25000)
+  child.on('close', (code) => {
+    clearTimeout(kill); clearTimeout(later)
+    const ms = Date.now() - t0, why = []
+    if (code !== 2) why.push(`exit ${code}, want 2`)
+    if (!/"permissionDecision":"deny"/.test(so)) why.push(`printed ${JSON.stringify(so)}`)
+    if (!/took too long/.test(se)) why.push(`stderr ${JSON.stringify(se)}`)
+    if (ms < o.min || ms > o.max) why.push(`took ${ms} ms, want ${o.min}-${o.max}`)
+    if (o.asks !== undefined && coreAsks(o.token).length !== o.asks) why.push(`asked the core ${coreAsks(o.token).length} time(s), want ${o.asks}`)
+    if (why.length) bad(`deadline: ${b.hook} ${o.tool ?? b.c.tool} (${b.c.id}) ${what}: ${why.join('; ')}`)
+    resolve()
+  })
+})
+{
+  const by = (tool) => bases.find((x) => x.c.tool === tool)
+  const three = ['Read', 'mcp__docs__convert', 'Edit'].map(by).filter(Boolean), edit = by('Edit')
+  if (three.length !== 3) bad('deadline: no allowed Read, convert and Edit to stall')
+  await Promise.all([
+    ...three.map((b) => late(b, 'with its input never ending', { token: `allow:stdin:${b.c.id}`, part: `{"tool_name":"${b.c.tool.slice(0, 4)}`, min: 14500, max: 20000, asks: 0 })),
+    ...(edit ? [late(edit, 'with its input never ending', { tool: 'MultiEdit', token: `allow:stdin-multi:${edit.c.id}`, part: '{"tool_name":"Mult', min: 14500, max: 20000, asks: 0 })] : []),
+    ...bases.map((b) => late(b, 'with its input ending at 6 s and a core that never answers', { token: `hang:late:${b.c.id}`, after: 6000, min: 14500, max: 16500, asks: 1 })),
+    ...three.map((b) => late(b, 'with its first realpathSync stalled for 17 s (a hung share)', { token: `allow:sync:${b.c.id}`, pre: ['--import', stall], env: { STALL_MS: '17000' }, min: 16500, max: 22000 })),
+  ])
+}
+console.log(`${cn} homelab-only core-reads and deadline checks run (${bases.map((b) => `${b.hook} ${b.c.tool}`).join(', ')})`)
 process.exit(fail || agree !== n || dagree !== dn || pagree !== pn ? 1 : 0)
 EOF
 node "$priv/run.mjs" "$repo" "$naila" "$cases" "$priv/dns-stub.mjs" "$priv/config" "$priv/core-stub.mjs"

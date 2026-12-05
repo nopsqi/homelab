@@ -5533,8 +5533,8 @@ PY
 #    with NAILA_WORKTREE every permanent role's ceiling holds the built image's CORE_ALWAYS_TOOLS (a ceiling left without one
 #    would silently take that tool from the role: Task 13 review M3);
 #  - each permanent role's instructions carry the standing-fact paragraph right after its self-note paragraph (the whole
-#    message quoted, the 600-character sentence, "noted", history_search after saving, and no "move it out of your notes"
-#    sentence until promote 2's 7-day watch closes; the finance roles keep account data in the finance notes; ops-oncall's examples are alerts and quiet
+#    message quoted, the 600-character sentence, "noted", history_search after saving, a fact in the notes moved to the
+#    standing lines (back since promote 2's 7-day watch closed); the finance roles keep account data in the finance notes; ops-oncall's examples are alerts and quiet
 #    times), and no file says "quoting their words exactly"; the researcher's names no memory tool;
 #  - plan 7b's rebase onto file actions: one whole-render check over the union of this block's list and file actions' (the block
 #    above): prod, test phase, harness off and staging render as at <git-ref> but for harness-setup.json (version, views.memory,
@@ -5664,7 +5664,8 @@ KEYS = {"naila": "harness-CLAUDE.md", "finance-bookkeeper": "harness-agent-finan
 HEAD = "Facts and plans the user states about themselves or their life ("
 SAYS = ["are standing facts: save each with standing_save the moment the user says it in your conversation, quoting their whole message exactly, with one line on what it changes; replace an older line it contradicts (replaces) and remove one they say no longer holds.",
         "If the fact sits inside a long message (over 600 characters), ask the user to say it in a short message of its own.",
-        'Say at most "noted". Your own conventions stay in your notes. To find what was said before, use history_search, after saving.']
+        'Say at most "noted". Your own conventions stay in your notes. To find what was said before, use history_search, after saving.',
+        "A fact or plan the user told you that sits in your own notes moves to standing_save the next time the user states it: save it there from their words, then rewrite your notes without it (self_note_set)."]
 FINANCE = "Account data stays in the finance notes; standing facts are what the user intends or tells you about themselves."
 def standing_at(lines):
     """The index of the standing-fact paragraph's line in `lines` (a bullet in naila's), or None."""
@@ -5674,7 +5675,6 @@ for label, r in (("prod", prod), ("test phase", test)):
     for w, k in KEYS.items():
         t = r[CC]["data"].get(k, "")
         if "quoting their words exactly" in t: bad.append(f"{tag}: the {label} {k} still says 'quoting their words exactly' (a standing quote is the user's whole message)")
-        if "sits in your own notes moves" in t: bad.append(f"{tag}: the {label} {k} tells the worker to move facts out of its notes (held until promote 2's 7-day watch closes)")
         ls = t.splitlines()
         i = standing_at(ls)
         if i is None or sum(1 for l in ls if l.removeprefix("- ").startswith(HEAD)) != 1: bad.append(f"{tag}: the {label} {k} has no standing-fact paragraph, or more than one"); continue

@@ -30,11 +30,28 @@
 // HARNESS_PRIVATE_OWN (which the core sets for a private role's run alone) when it is exactly DIR/<HARNESS_WORKER>; compared
 // case-insensitively (NFC, lower case), DIR as named and as its real path. So no other role, the lead included, converts a
 // file there, whatever root would hold it. A missing, empty, relative or dotted DIR denies everything, uploads included.
+// --core-reads URL (security review I1, piece 2b; required with --by-caps): a conversion the checks above allow is asked of the
+// core first (askCore below), before any grant, and goes ahead only when the core allows it; anything else is a deny.
+// Its own deadline (DEADLINE_MS, downloads Part C fix round, I1): it refuses with exit 2 when it has not decided within 15 s.
 // --exclude DIR[,DIR…] (the real phase: /vault/Harness-test) denies every path that is, after resolving symlinks and `..`,
 // under one of those dirs, compared case-insensitively (the vault may be a case-insensitive share). It fails closed too: an
 // empty or relative entry, or a path that can't be resolved, is a deny.
 import { chmodSync, realpathSync, statSync } from 'node:fs'
 import { dirname, posix } from 'node:path'
+
+/** The hook's own hard deadline (downloads Part C fix round, I1, as web-guard.mjs's), armed before anything else and well
+ *  inside the settings' hook timeout (30 s, onFailure block): Claude Code lets a call through when a hook times out, so
+ *  whatever holds this one up (its input never ending, node starting under memory pressure, the core's question) it refuses
+ *  the conversion by itself, with exit 2 (a block whatever the output). Not unref'd: each path ends with its own exit. A synchronous
+ *  stall (realpathSync on a hung share) holds the timer too: in the harness runs one that ends after the deadline refuses at
+ *  the core's question (the first await after it), and one past 30 s is the settings' onFailure block. */
+const DEADLINE_MS = 15000
+const DEADLINE_TEXT = 'The conversion check took too long, so the conversion is refused.'
+setTimeout(() => {
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: DEADLINE_TEXT } }))
+  console.error(DEADLINE_TEXT)
+  process.exit(2)
+}, DEADLINE_MS)
 
 const UPLOADS = '/home/claude/.claude/uploads'
 /** naila's PRIVATE_REFUSAL (packages/harness/src/floor/paths.ts), word for word. */
@@ -44,6 +61,36 @@ const deny = (why) => { console.log(JSON.stringify({ hookSpecificOutput: { hookE
 const argOf = (f) => { const i = process.argv.indexOf(f); return i < 0 ? undefined : process.argv[i + 1] }
 // an absolute path with no `..` or `.` segment, no backslash, no control character (NUL, newline, …), as the write guard
 const plain = (p) => typeof p === 'string' && p.startsWith('/') && !/[\\\x00-\x1f\x7f]/.test(p) && !p.split('/').some((s) => s === '..' || s === '.')
+
+// Security review I1, piece 2b: before a read runs, the hook asks the core (naila Engine.hookRead): POST --core-reads URL (a
+// plain http://127.0.0.1:<port>/core-reads: harness-start.sh renders it from CORE_TOOLS_PORT) with the run's own token
+// (X-Run-Token: HARNESS_RUN_TOKEN, which the core sets for every run, the researcher's too) and {tool, input, cwd}: the
+// input's file_path, path and pattern alone (an Edit's strings could pass the core's 256 KB limit), and Claude Code's cwd. The
+// core taints the run's chain and writes its researched marker before it answers, so the taint is in place before the read
+// happens. Only 200 with decision allow lets the read run: any other answer, a body that isn't that JSON (the core's
+// JSON-RPC errors), no answer within CORE_READS_MS (well inside the hooks' 15 s deadline), a missing or empty token, a hook
+// input with no absolute cwd (never guessed) or no usable --core-reads is a refusal. Returns the refusal, or undefined.
+const CORE_READS_MS = 10000
+async function askCore(e) {
+  const at = process.argv.indexOf('--core-reads'), url = at < 0 ? undefined : process.argv[at + 1]
+  if (typeof url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d{1,5}\/core-reads$/.test(url)) return 'No core is named for this run (--core-reads), so the read is refused.'
+  const token = process.env.HARNESS_RUN_TOKEN
+  if (typeof token !== 'string' || token === '') return 'This run has no run token, so the core cannot check the read: it is refused.'
+  if (typeof e?.cwd !== 'string' || !e.cwd.startsWith('/')) return 'The hook input names no working folder, so the read is refused.'
+  const i = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {}
+  const input = Object.fromEntries(['file_path', 'path', 'pattern'].filter((k) => Object.hasOwn(i, k)).map((k) => [k, i[k]]))
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-run-token': token },
+      body: JSON.stringify({ tool: e.tool_name, input, cwd: e.cwd }), signal: AbortSignal.timeout(CORE_READS_MS) })
+    const text = await res.text()
+    let a
+    try { a = JSON.parse(text) } catch { /* not the core's JSON: refused below */ }
+    if (res.status === 200 && a?.decision === 'allow') return undefined
+    return `The core refused the read (${res.status}${typeof a?.reason === 'string' ? `: ${a.reason}` : ''}).`
+  } catch {
+    return 'The core did not answer, so the read is refused.'
+  }
+}
 
 let input = ''
 for await (const chunk of process.stdin) input += chunk
@@ -109,6 +156,11 @@ if (process.argv.includes('--by-caps')) {
     }
   } catch { ok = false }
   if (!ok) deny(priv ? PRIVATE_TEXT : `You may convert only a plain file in ${where} (your capabilities decide which; docs.convert must be on).`)
+  // allowed here: the core's turn, before any grant (a deny exits)
+  let e
+  try { e = JSON.parse(input) } catch { deny('Unreadable tool call.') }
+  const why = await askCore(e)
+  if (why !== undefined) deny(why)
 }
 try {
   const p = JSON.parse(input).tool_input?.path
@@ -119,3 +171,4 @@ try {
     for (let d = dirname(real); d.startsWith(UPLOADS + '/'); d = dirname(d)) chmodSync(d, statSync(d).mode & 0o7777 | 0o050)
   }
 } catch { /* nothing granted: the sidecar reports what it can't read */ }
+process.exit(0)   // decided (the deadline's timer would hold the process)

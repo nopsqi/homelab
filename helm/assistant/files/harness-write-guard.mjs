@@ -21,8 +21,12 @@
 // given or real, under any other entry of DIR is refused with the core's words (case-insensitively, NFC, lower case), whoever
 // writes, the lead included. The run's settings still decide inside it (call 11). A missing, empty, relative or dotted DIR
 // refuses every call.
+// --core-reads URL (security review I1, piece 2b; required for Edit): an Edit reads the file it changes (its answer quotes it),
+// so one the checks above let through is asked of the core first (askCore below, as the read guard asks), and goes ahead only
+// when the core allows it. MultiEdit is refused before that; Write and the servers' tools read nothing and never ask.
 // Claude Code lets a call through when a hook times out (unless the settings say onFailure "block", which harness-start.sh
-// sets), so this hook also stops itself: if its input has not ended within DEADLINE_MS it refuses with exit 2.
+// sets), so this hook also stops itself: if it has not decided within DEADLINE_MS (its input, the core's question on an Edit,
+// anything else) it refuses with exit 2.
 import { lstatSync, realpathSync, statSync } from 'node:fs'
 import { posix } from 'node:path'
 
@@ -41,14 +45,46 @@ const deny = (why) => {
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }))
   process.exit(0)
 }
-/** The hook's own hard deadline, well inside the settings' hook timeout (30 s). Unref'd: it never keeps a decided hook alive. */
+/** The hook's own hard deadline, well inside the settings' hook timeout (30 s), armed before the input is read and kept
+ *  through the core's question (downloads Part C fix round, I1). Not unref'd (as web-guard.mjs's): each path ends with its own
+ *  exit, so it never keeps a decided hook alive. */
 const DEADLINE_MS = 15000
 const DEADLINE_TEXT = 'The write check took too long, so the write is refused.'
 setTimeout(() => {
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: DEADLINE_TEXT } }))
   console.error(DEADLINE_TEXT)
   process.exit(2)
-}, DEADLINE_MS).unref()
+}, DEADLINE_MS)
+// Security review I1, piece 2b: before a read runs, the hook asks the core (naila Engine.hookRead): POST --core-reads URL (a
+// plain http://127.0.0.1:<port>/core-reads: harness-start.sh renders it from CORE_TOOLS_PORT) with the run's own token
+// (X-Run-Token: HARNESS_RUN_TOKEN, which the core sets for every run, the researcher's too) and {tool, input, cwd}: the
+// input's file_path, path and pattern alone (an Edit's strings could pass the core's 256 KB limit), and Claude Code's cwd. The
+// core taints the run's chain and writes its researched marker before it answers, so the taint is in place before the read
+// happens. Only 200 with decision allow lets the read run: any other answer, a body that isn't that JSON (the core's
+// JSON-RPC errors), no answer within CORE_READS_MS (well inside the hooks' 15 s deadline), a missing or empty token, a hook
+// input with no absolute cwd (never guessed) or no usable --core-reads is a refusal. Returns the refusal, or undefined.
+const CORE_READS_MS = 10000
+async function askCore(e) {
+  const at = process.argv.indexOf('--core-reads'), url = at < 0 ? undefined : process.argv[at + 1]
+  if (typeof url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d{1,5}\/core-reads$/.test(url)) return 'No core is named for this run (--core-reads), so the read is refused.'
+  const token = process.env.HARNESS_RUN_TOKEN
+  if (typeof token !== 'string' || token === '') return 'This run has no run token, so the core cannot check the read: it is refused.'
+  if (typeof e?.cwd !== 'string' || !e.cwd.startsWith('/')) return 'The hook input names no working folder, so the read is refused.'
+  const i = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {}
+  const input = Object.fromEntries(['file_path', 'path', 'pattern'].filter((k) => Object.hasOwn(i, k)).map((k) => [k, i[k]]))
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-run-token': token },
+      body: JSON.stringify({ tool: e.tool_name, input, cwd: e.cwd }), signal: AbortSignal.timeout(CORE_READS_MS) })
+    const text = await res.text()
+    let a
+    try { a = JSON.parse(text) } catch { /* not the core's JSON: refused below */ }
+    if (res.status === 200 && a?.decision === 'allow') return undefined
+    return `The core refused the read (${res.status}${typeof a?.reason === 'string' ? `: ${a.reason}` : ''}).`
+  } catch {
+    return 'The core did not answer, so the read is refused.'
+  }
+}
+
 let input = ''
 for await (const chunk of process.stdin) input += chunk
 // no `..` or `.` segment, no backslash, no control character (NUL, newline, …)
@@ -73,7 +109,8 @@ try {
   const slots = process.env.HARNESS_WEB_SLOTS
   if (!plain(slots)) deny("This run has no web slots folder (HARNESS_WEB_SLOTS), so nothing may be written.")
   if (!statSync(slots).isDirectory()) deny("This run's web slots folder is missing, so nothing may be written.")
-  try { lstatSync(posix.join(slots, RESEARCHED_MARKER)); deny(RESEARCHED_TEXT) } catch (x) { if (x?.code !== 'ENOENT') throw x }
+  const researched = () => { try { lstatSync(posix.join(slots, RESEARCHED_MARKER)); deny(RESEARCHED_TEXT) } catch (x) { if (x?.code !== 'ENOENT') throw x } }
+  researched()
   if (t.startsWith('mcp__')) process.exit(0)   // a server's write tool, no marker: the run's settings decide
   if (t !== 'Write' && t !== 'Edit') deny('Not a write tool.')
   const p = e.tool_input?.file_path
@@ -111,7 +148,12 @@ try {
     const st = statSync(real)
     if (!st.isFile() || st.nlink !== 1) deny('Only a plain file (one link) in your workspace may be overwritten.')
   }
+  // the reads among these tools (naila HOOK_READS: Edit, MultiEdit) run only when the core allows them
+  // review M3: an Edit's own read may be the one that taints (the core writes the marker before it allows), so the marker
+  // is looked at again after the core's allow
+  if (t === 'Edit' || t === 'MultiEdit') { const why = await askCore(e); if (why !== undefined) deny(why); researched() }
 } catch {
   deny('The write could not be checked, so it is refused.')
 }
 // inside the workspace: no decision, the run's settings decide
+process.exit(0)

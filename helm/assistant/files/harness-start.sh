@@ -276,8 +276,9 @@ fs.writeFileSync(f, JSON.stringify(c, null, 2))' "$HOME/.claude.json" "$DOCS_BY_
 # phase. Read, Glob and Grep go through read-guard.mjs --by-origin (Ruling 16): of the uploads only the run's own channel's
 # folder, none without HARNESS_ORIGIN, as the core narrows each run's Read allow; `|| exit 2` makes a crash a block. WebFetch
 # and WebSearch go through web-guard.mjs --by-worker alone (a quarantined role's web, by the run's switches; the RC lines' entry, which refuses every
-# call, is dropped): it and the write guard get a 30 s timeout and onFailure "block", since Claude Code lets a call through
-# when a hook times out or fails otherwise (each guard also refuses by itself after 15 s). Workers by plan Task 13: the read,
+# call, is dropped): it, the write guard, the read guard and the docs grant (the last two since the downloads Part C fix
+# round, I1) get a 30 s timeout and onFailure "block", since Claude Code lets a call through when a hook times out or fails
+# otherwise (each guard also refuses by itself after 15 s). Workers by plan Task 13: the read,
 # write and docs hooks also take --private-root <VAULT_ROOT>/Private (after --by-origin, after --root, and after --root before
 # --desk/--exclude): every role but a private one in its own folder there is kept out of it, and no search starts at the vault
 # root or above Private. Test
@@ -285,13 +286,18 @@ fs.writeFileSync(f, JSON.stringify(c, null, 2))' "$HOME/.claude.json" "$DOCS_BY_
 # entry denied). Real phase: no file tool reads a VAULT_EXCLUDE folder.
 case "$VAULT_ROOT" in /*) ;; *) die "VAULT_ROOT must be an absolute path, got '$VAULT_ROOT'" ;; esac
 printf '%s' "$VAULT_ROOT" | grep -qE '^/[A-Za-z0-9._/-]+$' || die "VAULT_ROOT may hold only letters, digits and ._/- (it goes into a hook command), got '$VAULT_ROOT'"
+# Security review I1, piece 2b: the read guard (Read, Glob, Grep), the docs grant (convert) and the write guard (Edit) ask the
+# core before a read runs, POST /core-reads on the core tools port with the run's token (naila CORE_READS_PATH, served beside
+# /mcp), and refuse unless it allows: --core-reads http://127.0.0.1:$CORE_TOOLS_PORT/core-reads (both node checks below take it
+# as an argument), right after --private-root. The URL is the port's alone, never the run's env.
+case "${CORE_TOOLS_PORT:-}" in ''|*[!0-9]*) die "CORE_TOOLS_PORT must be a port number (the read hooks ask the core there), got '${CORE_TOOLS_PORT:-}'" ;; esac
 # File actions: the desk (HARNESS_DESK_ROOT, the files sidecar's emptyDir) is a docs root of each run's own desk folder, so the
 # docs hook takes it as --desk, after --root and before --exclude. Unset (an older chart): no --desk, no desk docs root.
 if [ -n "${HARNESS_DESK_ROOT:-}" ]; then
   printf '%s' "$HARNESS_DESK_ROOT" | grep -qE '^(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$' || die "HARNESS_DESK_ROOT must be a plain absolute path of letters, digits and ._- (it goes into a hook command), got '$HARNESS_DESK_ROOT'"
 fi
 node -e '
-const fs = require("fs"), [src, patch, dst, phase, root, grant, uploads, exclude, testFolder, finance, workspaces, desk] = process.argv.slice(1)
+const fs = require("fs"), [src, patch, dst, phase, root, grant, uploads, exclude, testFolder, finance, workspaces, desk, coreReads] = process.argv.slice(1)
 const s = JSON.parse(fs.readFileSync(src, "utf8")), p = s.permissions, h = JSON.parse(fs.readFileSync(patch, "utf8")).permissions
 delete p.ask
 p.defaultMode = h.defaultMode
@@ -316,19 +322,23 @@ if (pre.some(every)) { console.error("harness-start: settings.json has a PreTool
 // each guarded tool keeps one hook: its own entries go, the web guard of the RC lines (no --by-worker) among them
 s.hooks.PreToolUse = pre.filter((e) => !/docs|Write|Edit|Read|Glob|Grep|WebFetch|WebSearch/.test(e.matcher))
 // workers by plan Task 13: every vault hook takes the private folders of the roles, <VAULT_ROOT>/Private, at a fixed position
-s.hooks.PreToolUse.push({ matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private || exit 2` }] })
-s.hooks.PreToolUse.push({ matcher: "mcp__docs__convert", hooks: [{ type: "command", command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private${docsDesk}${docsExclude} || exit 2` }] })
-s.hooks.PreToolUse.push({ matcher: "^(Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__.*)$", hooks: [{ type: "command", command: `node /config/harness-write-guard.mjs --root ${root}/${workspaces} --private-root ${root}/Private || exit 2`, timeout: 30, onFailure: "block" }] })
+// security review I1, piece 2b: and --core-reads <the core endpoint /core-reads> right after it, on the three hooks that read
+// downloads Part C fix round, I1: every guard hook (read, docs, write, web) gets the 30 s timeout and onFailure "block"
+s.hooks.PreToolUse.push({ matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
+s.hooks.PreToolUse.push({ matcher: "mcp__docs__convert", hooks: [{ type: "command", command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private --core-reads ${coreReads}${docsDesk}${docsExclude} || exit 2`, timeout: 30, onFailure: "block" }] })
+s.hooks.PreToolUse.push({ matcher: "^(Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__.*)$", hooks: [{ type: "command", command: `node /config/harness-write-guard.mjs --root ${root}/${workspaces} --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
 s.hooks.PreToolUse.push({ matcher: "WebFetch|WebSearch", hooks: [{ type: "command", command: "node /config/web-guard.mjs --by-worker || exit 2", timeout: 30, onFailure: "block" }] })
-fs.writeFileSync(dst, JSON.stringify(s, null, 2))' /config/settings.json /config/harness-settings.json "$C/settings.json" "$HARNESS_PHASE" "$VAULT_ROOT" /config/docs-grant.mjs "$C/uploads" "${VAULT_EXCLUDE:-}" "$TEST_FOLDER" "$FINANCE_FOLDER" "$WORKSPACES" "${HARNESS_DESK_ROOT:-}"
+fs.writeFileSync(dst, JSON.stringify(s, null, 2))' /config/settings.json /config/harness-settings.json "$C/settings.json" "$HARNESS_PHASE" "$VAULT_ROOT" /config/docs-grant.mjs "$C/uploads" "${VAULT_EXCLUDE:-}" "$TEST_FOLDER" "$FINANCE_FOLDER" "$WORKSPACES" "${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"
 # The check, failing startup: no test-phase rule reaches the real vault; docs conversion follows the run's switches under this
 # phase's roots (docs-grant.mjs --by-caps --root VAULT_ROOT); the deny holds the whole static floor (harness-settings.json, Agent and Bash among it) and, when the image has the capability
 # registry, the image's own FLOOR_DENY (a chart older than the image's floor fails closed); the allow holds nothing beyond the
 # static core tools (harness-settings.json's allow, mcp__core__ tools only: propose_plan, ask_worker, decision_status,
 # propose_capability_change and the self_note tools; engine_info and undo_vault_change come per run, naila only); Write, Edit, MultiEdit, NotebookEdit and the vault and finance-notes servers' write tools go through the write guard rooted at this phase's workspace root (it refuses them all in a run marked researched);
-# Read, Glob and Grep through the read guard narrowed to the run's origin channel (--by-origin, Ruling 16); WebFetch and
-# WebSearch through the web guard deciding by the run's switches (--by-worker), it and the write guard with a 30 s timeout and onFailure
-# block, and each of those hook objects holds exactly type, command, timeout and onFailure (no async, asyncRewake or if); for
+# Read, Glob and Grep through the read guard narrowed to the run's origin channel (--by-origin, Ruling 16); the read, docs and
+# write guards each asking the core on 127.0.0.1:CORE_TOOLS_PORT (--core-reads, security review I1 piece 2b); WebFetch and
+# WebSearch through the web guard deciding by the run's switches (--by-worker), it, the write guard, the read guard and the docs
+# grant with a 30 s timeout and onFailure block, and each of those hook objects holds exactly type, command, timeout and
+# onFailure (no async, asyncRewake or if); for
 # a layer hook that names a timeout or onFailure, the hook object carries exactly that. Phase 2: the image's
 # claude-code adapter states what these static settings must hold for every run (CLAUDE_STATIC_LAYER, compile.js): each of its
 # denies, and for each of its hooks every tool of the matcher hooked by exactly one command, matching the hook's regex. An image
@@ -336,7 +346,7 @@ fs.writeFileSync(dst, JSON.stringify(s, null, 2))' /config/settings.json /config
 # come from the engine, HARNESS_DOCS_ROOTS). Phase 3: when the image exports CORE_ALWAYS_TOOLS (capabilities.js),
 # harness-settings.json's allow must be exactly that list plus propose_plan and ask_worker.
 node -e '
-const fs = require("fs"), [f, phase, root, patch, capsjs, layerjs, regjs, testFolder, workspaces, desk] = process.argv.slice(1)
+const fs = require("fs"), [f, phase, root, patch, capsjs, layerjs, regjs, testFolder, workspaces, desk, coreReads] = process.argv.slice(1)
 const fail = (m) => { console.error(`harness-start: ${m}`); process.exit(2) }
 ;(async () => {
 const s = JSON.parse(fs.readFileSync(f, "utf8")), allow = s.permissions.allow, deny = s.permissions.deny
@@ -353,8 +363,8 @@ const hooksOf = (tool) => s.hooks.PreToolUse.filter((e) => every(e) || new RegEx
 const hooked = (tool) => hooksOf(tool).map((x) => x.command)
 const docs = hooked("mcp__docs__convert")
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-if (docs.length !== 1 || !new RegExp(`^node \\S+/docs-grant\\.mjs --by-caps --uploads /\\S+ --root ${esc(root)} --private-root ${esc(root)}/Private( --desk /\\S+)?( --exclude \\S+)? \\|\\| exit 2$`).test(docs[0]))
-  fail("mcp__docs__convert does not follow the run\x27s switches under the phase roots (docs-grant.mjs --by-caps --root VAULT_ROOT --private-root VAULT_ROOT/Private)")
+if (docs.length !== 1 || !new RegExp(`^node \\S+/docs-grant\\.mjs --by-caps --uploads /\\S+ --root ${esc(root)} --private-root ${esc(root)}/Private --core-reads ${esc(coreReads)}( --desk /\\S+)?( --exclude \\S+)? \\|\\| exit 2$`).test(docs[0]))
+  fail("mcp__docs__convert does not follow the run\x27s switches under the phase roots, asking the core (docs-grant.mjs --by-caps --root VAULT_ROOT --private-root VAULT_ROOT/Private --core-reads CORE_READS)")
 // file actions: the desk is a docs root exactly when the pod has one (HARNESS_DESK_ROOT), and then as itself
 const hasDesk = / --desk (\S+)( --exclude \S+)? \|\| exit 2$/.exec(docs[0])
 if ((hasDesk?.[1] ?? "") !== (desk ?? "")) fail(`mcp__docs__convert takes the desk ${hasDesk?.[1] ?? "(none)"}, HARNESS_DESK_ROOT is ${desk || "(unset)"}`)
@@ -402,9 +412,9 @@ const missing = [...new Set(floor.filter((r) => !deny.includes(r)))]
 if (missing.length) fail(`the runs\x27 settings do not deny the floor: ${missing.join(", ")}`)
 const extra = allow.filter((r) => !h.allow.includes(r) || !/^mcp__core__[a-z_]+$/.test(r))
 if (extra.length) fail(`the static allow holds more than the core tools: ${extra.join(", ")}`)
-const guard = `node /config/harness-write-guard.mjs --root ${root}/${workspaces} --private-root ${root}/Private || exit 2`
-// the write and web guards: a 30 s timeout well above the 15 s deadline of each guard, and a guard that fails (times out,
-// crashes, prints no verdict) blocks the call (onFailure "block"; without it Claude Code lets the call through)
+const guard = `node /config/harness-write-guard.mjs --root ${root}/${workspaces} --private-root ${root}/Private --core-reads ${coreReads} || exit 2`
+// every guard (write, web, read, docs): a 30 s timeout well above the 15 s deadline of each guard, and a guard that fails
+// (times out, crashes, prints no verdict) blocks the call (onFailure "block"; without it Claude Code lets the call through)
 const blocks = (h) => h.timeout === 30 && h.onFailure === "block"
 // and nothing else on the hook object: async (run in the background, its verdict ignored), asyncRewake or if (run only when
 // a condition holds) would each let a call through unguarded
@@ -422,9 +432,11 @@ for (const t of ["WebFetch", "WebSearch"]) {
   if (!blocks(c[0])) fail(`${t}\x27s web guard has no 30 s timeout with onFailure block`)
   exact(t, c[0])
 }
-const rguard = `node /config/read-guard.mjs --by-origin --private-root ${root}/Private || exit 2`
-for (const t of ["Read", "Glob", "Grep"]) { const c = hooked(t); if (c.length !== 1 || c[0] !== rguard) fail(`${t} does not go through the read guard narrowed to the run\x27s origin and kept out of the private folders (read-guard.mjs --by-origin --private-root ${root}/Private)`) }
-})().catch((e) => fail(e.message))' "$C/settings.json" "$HARNESS_PHASE" "$VAULT_ROOT" /config/harness-settings.json /naila/packages/harness/dist/capabilities.js /naila/packages/harness/dist/providers/claude-code/compile.js "$SERVICES_JS" "$TEST_FOLDER" "$WORKSPACES" "${HARNESS_DESK_ROOT:-}"
+const rguard = `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`
+for (const t of ["Read", "Glob", "Grep"]) { const c = hooked(t); if (c.length !== 1 || c[0] !== rguard) fail(`${t} does not go through the read guard narrowed to the run\x27s origin, kept out of the private folders and asking the core (read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads})`) }
+// downloads Part C fix round, I1: the read guard and the docs grant block when they fail, as the write and web guards do
+for (const t of ["Read", "Glob", "Grep", "mcp__docs__convert"]) { const c = hooksOf(t); if (!blocks(c[0])) fail(`${t}\x27s guard has no 30 s timeout with onFailure block`); exact(t, c[0]) }
+})().catch((e) => fail(e.message))' "$C/settings.json" "$HARNESS_PHASE" "$VAULT_ROOT" /config/harness-settings.json /naila/packages/harness/dist/capabilities.js /naila/packages/harness/dist/providers/claude-code/compile.js "$SERVICES_JS" "$TEST_FOLDER" "$WORKSPACES" "${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"
 
 # The work dirs are prepare.js's (above), the lead's named by the spec (its one role with lead: true); the finance notes
 # folder (<VAULT_ROOT>/<the profile's finance folder>) may not exist yet in the test phase: made while finance is enabled.

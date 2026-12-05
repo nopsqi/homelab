@@ -26,7 +26,9 @@
 {{- $main := printf "files/modes/%s/%s.md" .mode .base -}}
 {{- replace "<!-- mode -->" (trimSuffix "\n" (.root.Files.Get $main | required (printf "%s is missing" $main))) $out -}}
 {{- end }}
-{{- /* Naila's settings (the RC session's), also the base of every harness run's settings (harness-start.sh): one text for both. */ -}}
+{{- /* Naila's settings (the RC session's), also the base of every harness run's settings (harness-start.sh): one text for both.
+       The read guard and the docs grant carry a 30 s timeout and onFailure "block", as harness-start's guard hooks do: Claude
+       Code lets a call through when a hook times out or fails. */ -}}
 {{- define "assistant.settingsJson" -}}
 {
   "permissions": {
@@ -41,9 +43,9 @@
   },
   "hooks": {
     "PreToolUse": [{ "matcher": "WebFetch|WebSearch", "hooks": [{ "type": "command", "command": "node /config/web-guard.mjs" }] },
-                   { "matcher": "Read|Glob|Grep", "hooks": [{ "type": "command", "command": "node /config/read-guard.mjs" }] },
+                   { "matcher": "Read|Glob|Grep", "hooks": [{ "type": "command", "command": "node /config/read-guard.mjs", "timeout": 30, "onFailure": "block" }] },
                    { "matcher": "SendMessage", "hooks": [{ "type": "command", "command": "node /config/message-guard.mjs" }] },
-                   { "matcher": "mcp__docs__convert", "hooks": [{ "type": "command", "command": "node /config/docs-grant.mjs" }] }]
+                   { "matcher": "mcp__docs__convert", "hooks": [{ "type": "command", "command": "node /config/docs-grant.mjs", "timeout": 30, "onFailure": "block" }] }]
   }
 }
 {{- end }}

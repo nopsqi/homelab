@@ -282,6 +282,17 @@ SPEC = spec_workers(sys.argv[2])
 RETIRED = "harness-test.sh"   # retired with RC mode; its removal is allowed (R9)
 # RC is retired (claude.rcLines false): these keys share their text with harness mode, so they may differ (plan 4 Global Constraints).
 RC_ALLOWED = {"agent-finance-bookkeeper.md", "agent-finance-advisor.md", "actual-handbook.md", "web-guard.mjs", "docs-grant.mjs", "read-guard.mjs"}
+# downloads Part C fix round (cfb concern 3): the RC settings' read guard and docs grant carry the harness hooks' settings
+# half, a 30 s timeout and onFailure "block" (Claude Code lets a call through when a hook times out or fails); settings.json
+# may differ from the ref by exactly those two pins on exactly those two hook objects
+RC_PINS = ('"command": "node /config/read-guard.mjs"', '"command": "node /config/docs-grant.mjs"')
+RC_PIN = ', "timeout": 30, "onFailure": "block"'
+def rc_unpin(text):
+    """`text` (an RC settings.json) with the two pins taken off the read guard's and the docs grant's hook objects, each
+    there exactly once; `text` as it is otherwise."""
+    if text is None or any(text.count(c + RC_PIN + " }") != 1 for c in RC_PINS): return text
+    for c in RC_PINS: text = text.replace(c + RC_PIN + " }", c + " }")
+    return text
 def rcdiff(o, n):
     """Differences in the RC ConfigMap keys (every key but harness-*) other than the retired key's removal and RC_ALLOWED edits."""
     out = []
@@ -291,7 +302,7 @@ def rcdiff(o, n):
             if k in n: out.append(f"{k} is still in the ConfigMap")
             continue
         if k in RC_ALLOWED and k in o and k in n: continue
-        if o.get(k) != n.get(k): out.append(f"RC key {k} differs (or is missing on one side)")
+        if o.get(k) != (rc_unpin(n.get(k)) if k == "settings.json" else n.get(k)): out.append(f"RC key {k} differs (or is missing on one side)")
     return out
 bad = rcdiff(old, new)
 # web-guard.mjs (researcher Task 10) opens the web to the researcher alone with --by-worker and refuses every call without it
@@ -308,6 +319,20 @@ for k in sorted(gone):
     if bool(rcdiff(gone, {**gone, k: gone[k] + "x"})) == (k in RC_ALLOWED): bad.append(f"rcdiff {'rejects' if k in RC_ALLOWED else 'accepts'} a change to RC key {k}")
 for k in sorted(RC_ALLOWED):
     if k not in gone: bad.append(f"RC_ALLOWED key {k} is not in the ref render")
+# the RC settings: the two pins pass, and nothing else does (another value, a pin on another hook, a pin and another change)
+ref_s = gone.get("settings.json", "")
+pinned = ref_s
+for c in RC_PINS: pinned = pinned.replace(c + " }", c + RC_PIN + " }")
+if pinned == ref_s or rcdiff(gone, {**gone, "settings.json": pinned}): bad.append("rcdiff rejects the RC settings' read and docs pins (or the ref has no such hooks)")
+for what, x in (("a 600 s timeout", pinned.replace('"timeout": 30, "onFailure": "block" }', '"timeout": 600, "onFailure": "block" }', 1)),
+                ("the pins and another change", pinned.replace("mcp__claude_ai_Gmail", "mcp__claude_ai_GmailX")),
+                ("a pin on the web guard", pinned.replace('"command": "node /config/web-guard.mjs" }', '"command": "node /config/web-guard.mjs"' + RC_PIN + " }"))):
+    if x == pinned or not rcdiff(gone, {**gone, "settings.json": x}): bad.append(f"rcdiff accepts RC settings with {what}")
+# and the RC settings now carry them: the read guard's and the docs grant's hook objects are exactly type, command, timeout 30
+# and onFailure block
+for m_, g_ in (("Read|Glob|Grep", "read-guard.mjs"), ("mcp__docs__convert", "docs-grant.mjs")):
+    hs_ = [h for e in json.loads(new["settings.json"])["hooks"]["PreToolUse"] if e.get("matcher") == m_ for h in e["hooks"]]
+    if hs_ != [{"type": "command", "command": f"node /config/{g_}", "timeout": 30, "onFailure": "block"}]: bad.append(f"the RC settings hook {m_} with {hs_}, want node /config/{g_} with timeout 30 and onFailure block")
     elif not rcdiff(gone, {x: v for x, v in gone.items() if x != k}): bad.append(f"rcdiff accepts the removal of RC_ALLOWED key {k}")
 probe = next(k for k in sorted(old) if not k.startswith("harness-") and k not in RC_ALLOWED)
 for what, mut in (("a changed RC key", {**gone, probe: old[probe] + "x"}), ("a removed RC key", {k: v for k, v in gone.items() if k != probe}),
@@ -1733,8 +1758,16 @@ for label, r in (("test", test), ("real", real)):
 # the RC ConfigMap keys harness-start.sh reads are unchanged from the ref, and the harness checksum follows each of them;
 # direct-lines (the RC lines' roster) is no longer read at the harness pod's start (the worker spec replaced it; workers[]
 # still moves the checksum through toJson .Values.workers), so a direct-lines-only edit leaves the harness checksum alone
+# settings.json: but for the read guard's and the docs grant's 30 s timeout and onFailure block (cfb concern 3; the first
+# block's rc_unpin, which also pins that the two are there)
+def rc_unpin(text, pin=', "timeout": 30, "onFailure": "block"'):
+    cs = ('"command": "node /config/read-guard.mjs"', '"command": "node /config/docs-grant.mjs"')
+    if text is None or any(text.count(c + pin + " }") != 1 for c in cs): return text
+    for c in cs: text = text.replace(c + pin + " }", c + " }")
+    return text
 for k in ("settings.json", "direct-lines", "finance-test-note"):
-    if old[("ConfigMap", "assistant-claude")]["data"].get(k) != off[("ConfigMap", "assistant-claude")]["data"].get(k): bad.append(f"RC render identical: ConfigMap key {k} differs from the ref render")
+    now_ = off[("ConfigMap", "assistant-claude")]["data"].get(k)
+    if old[("ConfigMap", "assistant-claude")]["data"].get(k) != (rc_unpin(now_) if k == "settings.json" else now_): bad.append(f"RC render identical: ConfigMap key {k} differs from the ref render")
 hsum = lambda r: r[H]["spec"]["template"]["metadata"]["annotations"]["checksum/config"] if H in r else None
 csum = lambda r: r[("Deployment", "assistant-claude")]["spec"]["template"]["metadata"]["annotations"]["checksum/config"]
 for path, what in zip(sys.argv[7:10], ("settings.json", "direct-lines", "finance-test-note")):

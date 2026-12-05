@@ -31,6 +31,31 @@ root="$(git rev-parse --show-toplevel)"
 hook="$root/helm/assistant/files/docs-grant.mjs"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# Security review I1, piece 2b: with --by-caps the hook asks the core before a conversion (--core-reads, POST /core-reads with the
+# run's token) and converts only on its allow. A stub core: 200 allow for the token "allow", 401 refuse for any other; it logs
+# each token it is asked with. Every --by-caps run below names it (run: --core-reads last) and carries the token "allow" ($T
+# overrides it; T= leaves it empty) and Claude Code's cwd; tests/floor-conformance.sh runs every answer and the timeout.
+cat > "$tmp/core.mjs" <<'EOF'
+import { appendFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+const s = createServer((req, res) => {
+  let b = ''
+  req.on('data', (x) => { b += x })
+  req.on('end', () => {
+    appendFileSync(process.argv[2], `${req.headers['x-run-token'] ?? '(none)'}\n`)
+    const ok = req.method === 'POST' && req.url === '/core-reads' && req.headers['x-run-token'] === 'allow'
+    res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' }).end(JSON.stringify(ok ? { decision: 'allow', researched: false } : { decision: 'refuse', reason: 'the run token names no live run' }))
+  })
+})
+s.listen(0, '127.0.0.1', () => console.log(s.address().port))
+EOF
+: > "$tmp/core.log"
+node "$tmp/core.mjs" "$tmp/core.log" > "$tmp/core.port" &
+core_pid=$!
+trap 'kill "$core_pid" 2>/dev/null; rm -rf "$tmp"' EXIT
+for _ in $(seq 100); do [ -s "$tmp/core.port" ] && break; sleep 0.1; done
+[ -s "$tmp/core.port" ] || { echo "FAIL: the stub core did not start"; exit 1; }
+CORE="http://127.0.0.1:$(cat "$tmp/core.port")/core-reads"
 v="$tmp/vault" up="$tmp/uploads"
 mkdir -p "$v/Daily" "$v/Finance" "$v/Naila/Workspace/naila" "$v/Naila/Workspace/finance-bookkeeper" "$v/Naila/Workspace/ops-oncall" \
   "$v/Harness-test/Naila" "$up/discord" "$up/test" "$tmp/outside" "$up/_pending/discord/u1"
@@ -96,13 +121,15 @@ run() {  # run CAPS WORKER PATH [hook args…]; CAPS or WORKER "-" leaves the va
   local hroot="" a prev=""
   for a in "$@"; do [ "$prev" = --root ] && hroot="$a"; prev="$a"; done
   local dr="${R-$(core_roots "${caps#-}" "$w" "$hroot")}"
-  local e=(env -u HARNESS_CAPS -u HARNESS_WORKER -u HARNESS_ORIGIN -u HARNESS_DOCS_ROOTS -u HARNESS_PRIVATE_OWN)
+  local e=(env -u HARNESS_CAPS -u HARNESS_WORKER -u HARNESS_ORIGIN -u HARNESS_DOCS_ROOTS -u HARNESS_PRIVATE_OWN -u HARNESS_RUN_TOKEN "HARNESS_RUN_TOKEN=${T-allow}")
+  local cr=()
+  case " $* " in *" --by-caps "*) cr=(--core-reads "$CORE") ;; esac
   [ -z "${P+x}" ] || e+=("HARNESS_PRIVATE_OWN=$P")
   [ "$caps" = - ] || e+=("HARNESS_CAPS=$caps")
   [ "$w" = - ] || e+=("HARNESS_WORKER=$w")
   [ "$o" = - ] || e+=("HARNESS_ORIGIN=$o")
   [ "$dr" = - ] || e+=("HARNESS_DOCS_ROOTS=$dr")
-  node -e 'console.log(JSON.stringify({ tool_name: "mcp__docs__convert", tool_input: { path: process.argv[1] } }))' "$p" | "${e[@]}" node "$hook" "$@"
+  node -e 'console.log(JSON.stringify({ tool_name: "mcp__docs__convert", tool_input: { path: process.argv[1] }, cwd: "/" }))' "$p" | "${e[@]}" node "$hook" "$@" ${cr[@]+"${cr[@]}"}
 }
 expect() {  # expect allow|deny CAPS WORKER PATH [hook args; default --by-caps --uploads $up --root $v --private-root $v/Private; "rc" for none]
   local want="$1" caps="$2" w="$3" p="$4"; shift 4
@@ -286,10 +313,20 @@ expect deny "$NA" naila "$v/Daily/x.md" --by-caps --uploads "$up" --root "$v"   
 expect deny "$NA" naila "$up/discord/sent.pdf" --by-caps --uploads "$up" --root "$v"
 expect deny "$NA" naila "$v/Daily/x.md" --by-caps --uploads "$up" --root "$v" --private-root   # --private-root with no value
 P="$KP" R="$v,$KP" expect allow "$NA" keeper "$KP/k.pdf" --by-caps --uploads "$up" --root "$v" --private-root "$v/Private/"   # a trailing / is the same root
-# the RC lines' mode (no flags): nothing denied, whatever the env
+# piece 2b: a conversion the grant allows goes ahead only when the core allows it: not when it refuses, nor with no run token
+T=nope expect deny "$BK" finance-bookkeeper "$up/discord/sent.pdf"
+T= expect deny "$BK" finance-bookkeeper "$up/discord/sent.pdf"
+T=nope expect deny "$NA" naila "$v/Daily/x.md"
+# ... and a conversion the grant refuses is never asked about
+: > "$tmp/core.log"
+expect deny "$BK" finance-bookkeeper "$v/Daily/x.md"
+[ ! -s "$tmp/core.log" ] || { echo "FAIL: a conversion the grant refuses was asked of the core: $(cat "$tmp/core.log")"; fail=1; }
+# the RC lines' mode (no flags): nothing denied, whatever the env, and the core is never asked
+: > "$tmp/core.log"
 for p in "$v/Daily/x.md" "$tmp/outside/secret.pdf" "$up/discord/linked.pdf" "$up/test/fixture.pdf"; do
   O=- expect allow - - "$p" rc
   O=test expect allow "docs.convert" ops-oncall "$p" rc
 done
+[ ! -s "$tmp/core.log" ] || { echo "FAIL: the RC lines' docs grant asked the core: $(cat "$tmp/core.log")"; fail=1; }
 [ "$fail" = 0 ] && echo "OK: docs-grant --by-caps (switches, own origin's uploads only, private folders), --exclude, RC mode"
 exit "$fail"

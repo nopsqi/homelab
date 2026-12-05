@@ -194,9 +194,10 @@ export FLOOR_DENY='["Bash","NotebookEdit","Agent","Task","Workflow","TaskStop","
 # The claude-code adapter's static layer, verbatim from naila packages/harness/src/providers/claude-code/compile.ts
 # CLAUDE_STATIC_LAYER (up to naila 8346393; /run/provider-keys since cbbede6; /run/files-token and /run/files-sock since file actions; the researcher's web and write hooks, their 30 s
 # timeout and onFailure block, since the researcher branch; the write guard's root pinned only to end in /Workspace since pure-core
-# phase 4, call 15: the profile names the system folder; every vault hook's --private-root <root>/Private since workers by plan Task 11): the denies and the guard hooks (matcher, command regex source, pins) harness-start's
+# phase 4, call 15: the profile names the system folder; every vault hook's --private-root <root>/Private since workers by plan Task 11;
+# then --core-reads http://127.0.0.1:<port>/core-reads since downloads Part C piece 2b): the denies and the guard hooks (matcher, command regex source, pins) harness-start's
 # settings check takes from the image. With NAILA_WORKTREE the built dist export must equal it. A change there changes this.
-export CLAUDE_STATIC_LAYER='{"deny":["Read(//run/docs-token/**)","Edit(//run/docs-token/**)","Write(//run/docs-token/**)","Read(//run/docs-sock/**)","Edit(//run/docs-sock/**)","Write(//run/docs-sock/**)","Read(//run/files-token/**)","Edit(//run/files-token/**)","Write(//run/files-token/**)","Read(//run/files-sock/**)","Edit(//run/files-sock/**)","Write(//run/files-sock/**)","Read(//run/provider-keys/**)","Edit(//run/provider-keys/**)","Write(//run/provider-keys/**)"],"hooks":[{"matcher":"Read|Glob|Grep","command":"^node \\/config\\/read-guard\\.mjs --by-origin --private-root \\/\\S+\\/Private \\|\\| exit 2$"},{"matcher":"Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__write_note|mcp__finance-notes__edit_note","command":"harness-write-guard\\.mjs --root \\S+\\/Workspace --private-root \\/\\S+\\/Private \\|\\| exit 2$","timeout":30,"onFailure":"block"},{"matcher":"mcp__docs__convert","command":"docs-grant\\.mjs --by-caps --uploads \\S+ --root \\S+ --private-root \\/\\S+\\/Private( |$)"},{"matcher":"WebFetch|WebSearch","command":"^node \\/config\\/web-guard\\.mjs --by-worker \\|\\| exit 2$","timeout":30,"onFailure":"block"}]}'
+export CLAUDE_STATIC_LAYER='{"deny":["Read(//run/docs-token/**)","Edit(//run/docs-token/**)","Write(//run/docs-token/**)","Read(//run/docs-sock/**)","Edit(//run/docs-sock/**)","Write(//run/docs-sock/**)","Read(//run/files-token/**)","Edit(//run/files-token/**)","Write(//run/files-token/**)","Read(//run/files-sock/**)","Edit(//run/files-sock/**)","Write(//run/files-sock/**)","Read(//run/provider-keys/**)","Edit(//run/provider-keys/**)","Write(//run/provider-keys/**)"],"hooks":[{"matcher":"Read|Glob|Grep","command":"^node \\/config\\/read-guard\\.mjs --by-origin --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$"},{"matcher":"Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__write_note|mcp__finance-notes__edit_note","command":"harness-write-guard\\.mjs --root \\S+\\/Workspace --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$","timeout":30,"onFailure":"block"},{"matcher":"mcp__docs__convert","command":"docs-grant\\.mjs --by-caps --uploads \\S+ --root \\S+ --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads( |$)"},{"matcher":"WebFetch|WebSearch","command":"^node \\/config\\/web-guard\\.mjs --by-worker \\|\\| exit 2$","timeout":30,"onFailure":"block"}]}'
 # The core tools every run has, verbatim from naila packages/harness/src/capabilities.ts CORE_ALWAYS_TOOLS (up to 8346393;
 # capability-ids.ts since, re-exported; plan 7b Tasks 13-14, naila 3ee73ee: standing_save, standing_remove and history_search):
 # harness-start's settings check requires harness-settings.json's allow to be exactly these plus propose_plan and ask_worker
@@ -695,9 +696,27 @@ if checksum(sys.argv[5], "assistant-harness") == checksum(sys.argv[2], "assistan
 # The guards, run as rendered.
 import subprocess, tempfile
 gd = tempfile.mkdtemp()
+# Security review I1, piece 2b: the harness's read, write and docs hooks ask the core before a read runs (POST /core-reads,
+# --core-reads <URL> after --private-root). A stub core here, on 127.0.0.1 in a thread: 200 allow for the token "allow",
+# 401 refuse for any other (tests/floor-conformance.sh runs every answer, the timeout and the token and cwd rules). A hook run
+# whose args name it runs as the core and Claude Code start it: the run's token in its env, Claude Code's cwd in its input.
+import http.server, threading
+class CoreStub(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("content-length") or 0))
+        ok = self.path == "/core-reads" and self.headers.get("x-run-token") == "allow"
+        body = json.dumps({"decision": "allow", "researched": False} if ok else {"decision": "refuse", "reason": "the run token names no live run"}).encode()
+        self.send_response(200 if ok else 401); self.send_header("content-type", "application/json"); self.send_header("content-length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+core_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CoreStub)
+threading.Thread(target=core_srv.serve_forever, daemon=True).start()
+CR = ["--core-reads", f"http://127.0.0.1:{core_srv.server_address[1]}/core-reads"]
 def hook(src, ev, args=(), env=None):
     f = os.path.join(gd, f"g{abs(hash(src))}.mjs")
     open(f, "w").write(src)
+    if "--core-reads" in args:
+        env = {"HARNESS_RUN_TOKEN": "allow", **(env or {})}
+        if isinstance(ev, dict) and "cwd" not in ev: ev = {**ev, "cwd": "/"}
     p = subprocess.run(["node", f, *args], input=ev if isinstance(ev, str) else json.dumps(ev), capture_output=True, text=True, env={"PATH": os.environ["PATH"], **(env or {})})
     if p.returncode != 0: return f"exit {p.returncode}"
     try: return json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"] if p.stdout.strip() else "none"
@@ -771,7 +790,7 @@ else:
     # workers by plan Task 13: the private roles' folders, as harness-start renders them (--private-root <VAULT_ROOT>/Private)
     pv = os.path.join(v, "Private")
     for d in ("keeper", "naila", "other"): os.makedirs(os.path.join(pv, d))
-    R, N = ["--root", ws, "--private-root", pv], {"HARNESS_WORKER": "naila", "HARNESS_WEB_SLOTS": tempfile.mkdtemp()}
+    R, N = ["--root", ws, "--private-root", pv, *CR], {"HARNESS_WORKER": "naila", "HARNESS_WEB_SLOTS": tempfile.mkdtemp()}
     K = {"HARNESS_WORKER": "keeper", "HARNESS_WEB_SLOTS": tempfile.mkdtemp(), "HARNESS_PRIVATE_OWN": os.path.join(pv, "keeper")}
     marked_ = tempfile.mkdtemp(); open(os.path.join(marked_, "researched"), "w").close()
     M = {**N, "HARNESS_WEB_SLOTS": marked_}
@@ -821,6 +840,13 @@ else:
         ("the finance-notes server's edit_note, no slots folder", {"tool_name": "mcp__finance-notes__edit_note", "tool_input": {"path": "x"}}, R, {"HARNESS_WORKER": "naila"}, "deny")):
         got = hook(wr, ev, args, env_)
         if got != want_: bad.append(f"{tag}: {what}: {got}, want {want_}")
+    # piece 2b: an Edit the guard lets through runs only when the core allows it; a Write never asks
+    for what, ev, env_, want_ in (("an Edit of an existing file, the core refusing", W(f"{ws}/naila/old.md", "Edit"), {**N, "HARNESS_RUN_TOKEN": "nope"}, "deny"),
+                                  ("an Edit of an existing file, no run token", W(f"{ws}/naila/old.md", "Edit"), {**N, "HARNESS_RUN_TOKEN": ""}, "deny"),
+                                  ("an Edit of an existing file, no --core-reads", W(f"{ws}/naila/old.md", "Edit"), N, "deny"),
+                                  ("a Write, the core refusing (a Write reads nothing, so it never asks)", W(f"{ws}/naila/x.md"), {**N, "HARNESS_RUN_TOKEN": "nope"}, "none")):
+        got = hook(wr, ev, R if "no --core-reads" not in what else R[:-2], env_)
+        if got != want_: bad.append(f"{tag}: piece 2b: {what}: {got}, want {want_}")
 # docs-grant (final fix I1): with --by-caps it follows HARNESS_CAPS/HARNESS_WORKER under --uploads and --root, and opens only
 # uploads/<HARNESS_ORIGIN>/ (Ruling 16: none without a well-formed origin); without flags (the RC lines) it denies nothing, as
 # at the ref. tests/docs-grant.sh has the full matrix; these run the rendered key. Pure core Task 8: its folders beyond the
@@ -833,7 +859,7 @@ for d in ("discord", "test"): os.makedirs(os.path.join(up, d))
 for f in ("Daily/x.md", "Finance/s.pdf", "Naila/Workspace/finance-bookkeeper/b.xlsx"): open(os.path.join(v, f), "w").write("x")
 for f in ("discord/u.pdf", "test/t.pdf"): open(os.path.join(up, f), "w").write("x")
 C = lambda p: {"tool_name": "mcp__docs__convert", "tool_input": {"path": p}}
-BC = ["--by-caps", "--uploads", up, "--root", v, "--private-root", os.path.join(v, "Private")]   # workers by plan Task 13: with the private root
+BC = ["--by-caps", "--uploads", up, "--root", v, "--private-root", os.path.join(v, "Private"), *CR]   # workers by plan Task 13: with the private root; piece 2b: then the core
 BK = "docs.convert,files.read,messaging.ask,budget.read,budget.write-plans"
 def core_roots(caps, w):
     """HARNESS_DOCS_ROOTS as naila's docsRoots sets it for these switches: the vault with vault.read, a finance worker's
@@ -865,6 +891,10 @@ for what, p, caps, w, want_, *o_ in (   # o_: HARNESS_ORIGIN (default discord, t
             "HARNESS_DOCS_ROOTS": core_roots(caps, w)}
     got = hook(dg, C(p), BC, env_)
     if got != want_: bad.append(f"{tag}: {what}: {got}, want {want_}")
+# piece 2b: a conversion the grant allows goes ahead only when the core allows it
+env_ = {"HARNESS_CAPS": BK, "HARNESS_WORKER": "finance-bookkeeper", "HARNESS_ORIGIN": "discord", "HARNESS_DOCS_ROOTS": core_roots(BK, "finance-bookkeeper")}
+for what, e_ in (("the core refusing", {"HARNESS_RUN_TOKEN": "nope"}), ("no run token", {"HARNESS_RUN_TOKEN": ""})):
+    if (got := hook(dg, C(f"{up}/discord/u.pdf"), BC, {**env_, **e_})) != "deny": bad.append(f"{tag}: piece 2b: the bookkeeper's own upload, {what}: {got}, want deny")
 for what, p, roots, want_ in (   # the engine decides the folders: the hook names no worker
     ("no HARNESS_DOCS_ROOTS (an image older than the engine's docs roots), an upload", f"{up}/discord/u.pdf", None, "deny"),
     ("HARNESS_DOCS_ROOTS '', an upload", f"{up}/discord/u.pdf", "", "none"),
@@ -897,7 +927,7 @@ Gl = lambda path, pat: {"tool_name": "Glob", "tool_input": {"path": path, "patte
 Gr = lambda path: {"tool_name": "Grep", "tool_input": {"path": path, "pattern": "x"}}
 Ga = lambda pat: {"tool_name": "Glob", "tool_input": {"pattern": pat}}   # an absolute pattern, no path
 S = {"session_id": "s", "transcript_path": f"{cl}/projects/p/s.jsonl"}   # Claude Code's hook input: the run's session
-BO = ["--by-origin", "--private-root", "/vault/Private"]   # workers by plan Task 13: with the private root, as harness-start renders it
+BO = ["--by-origin", "--private-root", "/vault/Private", *CR]   # workers by plan Task 13: with the private root, as harness-start renders it; piece 2b: then the core
 for what, ev, o_, want_ in (
     ("a discord-origin run, its own upload", Rd(f"{cl}/uploads/discord/id1/u.pdf"), "discord", "none"),
     ("a test-origin run, a Discord upload", Rd(f"{cl}/uploads/discord/id1/u.pdf"), "test", "deny"),
@@ -926,6 +956,11 @@ for what, ev, o_, want_ in (
     ("a file outside ~/.claude", Rd("/etc/hostname"), None, "none")):
     got = hook(rg, ev, BO, {"HARNESS_ORIGIN": o_} if o_ is not None else {})
     if got != want_: bad.append(f"{tag}: {what}: {got}, want {want_}")
+# piece 2b: what the guard lets through runs only when the core allows it, the run's own upload and a file outside ~/.claude too
+for what, ev, env_ in (("its own upload, the core refusing", Rd(f"{cl}/uploads/discord/id1/u.pdf"), {"HARNESS_ORIGIN": "discord", "HARNESS_RUN_TOKEN": "nope"}),
+                       ("a file outside ~/.claude, no run token", Rd("/etc/hostname"), {"HARNESS_RUN_TOKEN": ""}),
+                       ("a file outside ~/.claude, no cwd in the hook input", '{"tool_name":"Read","tool_input":{"file_path":"/etc/hostname"}}', {})):
+    if (got := hook(rg, ev, BO, env_)) != "deny": bad.append(f"{tag}: piece 2b: {what}: {got}, want deny")
 # the deny reason says what is readable: the run's own uploads folder, or (no origin) tool-results/ alone and why
 def reason(src, ev, args, env_):
     f = os.path.join(gd, f"r{abs(hash(src))}.mjs"); open(f, "w").write(src)
@@ -1141,8 +1176,10 @@ for ph, r in (("test", test), ("real", real)):
     # I1: the docs hook follows each run's switches, rooted at this phase's vault; file actions: with the desk (HARNESS_DESK_ROOT)
     # as --desk, after --root and before --exclude
     VR_ = val(ctr(r, 'harness'), 'VAULT_ROOT')
-    if not re.search(rf" --by-caps --uploads \S+/uploads --root {re.escape(VR_)} --private-root {re.escape(VR_)}/Private --desk {re.escape(val(ctr(r, 'harness'), 'HARNESS_DESK_ROOT') or '(unset)')}( --exclude \S+)? \|\| exit 2$", hook) or "--only" in hook:
-        bad.append(f"{ph} phase: the docs hook does not follow the switches (--by-caps --root VAULT_ROOT --private-root VAULT_ROOT/Private --desk HARNESS_DESK_ROOT): {hook}")
+    # piece 2b: and --core-reads, the core on the harness container's CORE_TOOLS_PORT, right after --private-root
+    CRU_ = f"http://127.0.0.1:{val(ctr(r, 'harness'), 'CORE_TOOLS_PORT')}/core-reads"
+    if not re.search(rf" --by-caps --uploads \S+/uploads --root {re.escape(VR_)} --private-root {re.escape(VR_)}/Private --core-reads {re.escape(CRU_)} --desk {re.escape(val(ctr(r, 'harness'), 'HARNESS_DESK_ROOT') or '(unset)')}( --exclude \S+)? \|\| exit 2$", hook) or "--only" in hook:
+        bad.append(f"{ph} phase: the docs hook does not follow the switches (--by-caps --root VAULT_ROOT --private-root VAULT_ROOT/Private --core-reads {CRU_} --desk HARNESS_DESK_ROOT): {hook}")
     if ph == "test" and "--exclude" in hook: bad.append(f"test phase: the docs hook excludes a folder: {hook}")
     want = "Harness-test" if ph == "real" else None
     if val(ctr(r, "harness"), "VAULT_EXCLUDE") != want: bad.append(f"{ph} phase: harness VAULT_EXCLUDE is {val(ctr(r, 'harness'), 'VAULT_EXCLUDE')!r}, want {want!r}")
@@ -1166,11 +1203,25 @@ for ph, r in (("test", test), ("real", real)):
                         ("WebFetch", "web-guard.mjs"), ("mcp__docs__convert", "docs-grant.mjs")):
         if not any(guard in c for c in hooked(tool)): bad.append(f"{tag}: the {guard} hook is missing for {tool}")
     PRIV_ = f"{val(ctr(r, 'harness'), 'VAULT_ROOT')}/Private"   # workers by plan Task 13: the private roles' folders
+    # security review I1, piece 2b: the read, write and docs hooks ask the core before a read runs, at its /core-reads on the
+    # harness container's own core tools port (CORE_TOOLS_PORT, where the core serves /mcp to the runs), on 127.0.0.1
+    CTP_ = val(ctr(r, "harness"), "CORE_TOOLS_PORT")
+    if not re.fullmatch(r"[0-9]+", CTP_ or ""): bad.append(f"piece 2b: {tag}: the harness container's CORE_TOOLS_PORT is {CTP_!r}, want a port")
+    CR_ = f"http://127.0.0.1:{CTP_}/core-reads"
     for tool in ("Read", "Glob", "Grep"):   # Ruling 16: the runs read only their own origin channel's uploads
-        if hooked(tool) != [f"node /config/read-guard.mjs --by-origin --private-root {PRIV_} || exit 2"]: bad.append(f"Ruling 16: {tag}: the {tool} hooks are {hooked(tool)}, want the read guard with --by-origin --private-root {PRIV_}")
+        if hooked(tool) != [f"node /config/read-guard.mjs --by-origin --private-root {PRIV_} --core-reads {CR_} || exit 2"]: bad.append(f"Ruling 16: {tag}: the {tool} hooks are {hooked(tool)}, want the read guard with --by-origin --private-root {PRIV_} --core-reads {CR_}")
     wroot = f"{val(ctr(r, 'harness'), 'VAULT_ROOT')}/Naila/Workspace"
     for tool in ("Write", "Edit", "NotebookEdit"):   # P18: the root on the command line
-        if hooked(tool) != [f"node /config/harness-write-guard.mjs --root {wroot} --private-root {PRIV_} || exit 2"]: bad.append(f"P18: {tag}: the {tool} hooks are {hooked(tool)}, want the write guard with --root {wroot} --private-root {PRIV_}")
+        if hooked(tool) != [f"node /config/harness-write-guard.mjs --root {wroot} --private-root {PRIV_} --core-reads {CR_} || exit 2"]: bad.append(f"P18: {tag}: the {tool} hooks are {hooked(tool)}, want the write guard with --root {wroot} --private-root {PRIV_} --core-reads {CR_}")
+    # piece 2b: each vault hook names the core once, right after --private-root <dir>; no other hook names it
+    for tool in ("Read", "Write", "mcp__docs__convert"):
+        for c_ in hooked(tool):
+            tk = c_.split(" ")
+            at_c = [k for k, x in enumerate(tk) if x == "--core-reads"]
+            want_c = tk.index("--private-root") + 2 if "--private-root" in tk else -1
+            if at_c != [want_c] or tk[want_c + 1] != CR_: bad.append(f"piece 2b: {tag}: the {tool} hook is {c_!r}, want --core-reads {CR_} once, right after --private-root <dir>")
+    for c_ in (h["command"] for e in pre for h in e["hooks"]):
+        if "--core-reads" in c_ and not re.search(r"/(read-guard|harness-write-guard|docs-grant)\.mjs ", c_): bad.append(f"piece 2b: {tag}: {c_!r} names the core, but it is no vault hook")
     # workers by plan Task 13: every hook command carries --private-root in its fixed position (read: right after --by-origin;
     # write: right after --root; docs: right after --root, before --desk and --exclude), once, as <VAULT_ROOT>/Private
     tag_p = f"every hook command carries --private-root in its fixed position ({ph} phase)"
@@ -1231,7 +1282,7 @@ for ph, r in (("test", test), ("real", real)):
     # unset (an older chart) it accepts the hook without --desk and refuses one with it
     tag_d = f"harness-start accepts the hook command with --desk, and dies on --desk in another position ({ph} phase)"
     dh = [h["command"] for e in s.get("hooks", {}).get("PreToolUse", []) for h in e["hooks"] if "docs-grant" in h["command"]]
-    if len(dh) != 1 or not re.search(rf" --root \S+ --private-root \S+ --desk {re.escape(vars_.get('HARNESS_DESK_ROOT') or '(none)')}( --exclude \S+)? \|\| exit 2$", dh[0]): bad.append(f"{tag_d}: the written docs hook is {dh}")
+    if len(dh) != 1 or not re.search(rf" --root \S+ --private-root \S+ --core-reads \S+ --desk {re.escape(vars_.get('HARNESS_DESK_ROOT') or '(none)')}( --exclude \S+)? \|\| exit 2$", dh[0]): bad.append(f"{tag_d}: the written docs hook is {dh}")
     nodesk = json.loads(json.dumps(s))
     for e in nodesk["hooks"]["PreToolUse"]:
         for h in e["hooks"]:
@@ -1259,7 +1310,7 @@ for ph, r in (("test", test), ("real", real)):
                      ("a second docs hook", lambda x: x["hooks"]["PreToolUse"].append({"matcher": "mcp__docs__convert", "hooks": [{"type": "command", "command": "true"}]})),
                      # file actions Task 17: --desk only after --root and before --exclude, and only as HARNESS_DESK_ROOT
                      ("the docs hook with --desk before --uploads", lambda x: [h.__setitem__("command", re.sub(r"--by-caps (.*) --desk (\S+)", r"--by-caps --desk \2 \1", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
-                     ("the docs hook with --desk before --root", lambda x: [h.__setitem__("command", re.sub(r"--root (\S+) --private-root (\S+) --desk (\S+)", r"--desk \3 --root \1 --private-root \2", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
+                     ("the docs hook with --desk before --root", lambda x: [h.__setitem__("command", re.sub(r"--root (\S+) --private-root (\S+) --core-reads (\S+) --desk (\S+)", r"--desk \4 --root \1 --private-root \2 --core-reads \3", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
                      # workers by plan Task 13: every vault hook carries --private-root <VAULT_ROOT>/Private in its fixed position
                      ("the read guard without --private-root", lambda x: [h.__setitem__("command", re.sub(r" --private-root \S+", "", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "read-guard" in h["command"]]),
                      ("the read guard with --private-root elsewhere", lambda x: [h.__setitem__("command", re.sub(r" --private-root (\S+)", r" --private-root \1/x", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "read-guard" in h["command"]]),
@@ -1267,7 +1318,13 @@ for ph, r in (("test", test), ("real", real)):
                      ("the write guard without --private-root", lambda x: [h.__setitem__("command", re.sub(r" --private-root \S+", "", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "write-guard" in h["command"]]),
                      ("the write guard with a relative --private-root", lambda x: [h.__setitem__("command", re.sub(r" --private-root /(\S+)", r" --private-root \1", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "write-guard" in h["command"]]),
                      ("the docs hook without --private-root", lambda x: [h.__setitem__("command", re.sub(r" --private-root \S+", "", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
-                     ("the docs hook with --private-root after --desk", lambda x: [h.__setitem__("command", re.sub(r" --private-root (\S+) --desk (\S+)", r" --desk \2 --private-root \1", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
+                     ("the docs hook with --private-root after --desk", lambda x: [h.__setitem__("command", re.sub(r" --private-root (\S+) --core-reads (\S+) --desk (\S+)", r" --desk \3 --private-root \1 --core-reads \2", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
+                     # security review I1, piece 2b: every vault hook asks the core, named once right after --private-root, on CORE_TOOLS_PORT
+                     *[(f"the {n} without --core-reads", lambda x, k=k: [h.__setitem__("command", re.sub(r" --core-reads \S+", "", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if k in h["command"]])
+                       for n, k in (("read guard", "read-guard"), ("write guard", "write-guard"), ("docs hook", "docs-grant"))],
+                     *[(f"the {n} asking a core on another port", lambda x, k=k: [h.__setitem__("command", re.sub(r" --core-reads http://127\.0\.0\.1:\d+/", " --core-reads http://127.0.0.1:1/", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if k in h["command"]])
+                       for n, k in (("read guard", "read-guard"), ("write guard", "write-guard"), ("docs hook", "docs-grant"))],
+                     ("the read guard asking the core before --private-root", lambda x: [h.__setitem__("command", re.sub(r" --private-root (\S+) --core-reads (\S+)", r" --core-reads \2 --private-root \1", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "read-guard" in h["command"]]),
                      ("the docs hook with --private-root elsewhere", lambda x: [h.__setitem__("command", re.sub(r" --private-root (\S+)", r" --private-root \1/x", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
                      ("the docs hook with --desk after --exclude", lambda x: [h.__setitem__("command", re.sub(r" --desk (\S+)(.*) \|\| exit 2$", r"\2 --exclude /x --desk \1 || exit 2", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
                      ("the docs hook without --desk (HARNESS_DESK_ROOT set)", lambda x: [h.__setitem__("command", re.sub(r" --desk \S+", "", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
@@ -3292,7 +3349,8 @@ else:
     if HAVE_DIST and not started(p := private_check(dist=REAL_DIST)): bad.append(f"{tag}: refuses the chart's read guard against naila's built dist: {p.stderr.strip()!r}")
 
 # call 9: the settings harness-start writes are byte-identical to the SETTINGS_REF chart's (default aefa661), both phases,
-# but for the static allow's memory tools (plan 7b Task 18) and every vault hook's --private-root (workers by plan Task 13)
+# but for the static allow's memory tools (plan 7b Task 18), every vault hook's --private-root (workers by plan Task 13) and,
+# right after it, its --core-reads (security review I1, piece 2b: the core on the harness container's CORE_TOOLS_PORT)
 tag = f"the rendered settings.json is byte-identical to the SETTINGS_REF ({sref}) chart's"
 UNDO_LINE = b'      "mcp__core__self_note_undo"\n'
 MEMORY_LINES = b'      "mcp__core__self_note_undo",\n      "mcp__core__standing_save",\n      "mcp__core__standing_remove",\n      "mcp__core__history_search"\n'
@@ -3328,6 +3386,7 @@ for ph, now_, then_ in (("test", test, srt), ("real", real, srr)):
     t_ = t_.replace(at_[0], at_[0] + "".join(f'{ind_}"{x}(//run/{f_}/**)",\n' for f_ in ("files-token", "files-sock") for x in ("Read", "Edit", "Write")))
     # workers by plan Task 13: and every vault hook's --private-root <VAULT_ROOT>/Private, at its fixed position
     pr_ = f"{val(now_, 'VAULT_ROOT')}/Private"
+    pr_ = f"{pr_} --core-reads http://127.0.0.1:{val(now_, 'CORE_TOOLS_PORT')}/core-reads"   # piece 2b: the core, right after it
     t_, n_ = re.subn(r"(docs-grant\.mjs --by-caps --uploads \S+ --root \S+)( --exclude \S+)? \|\| exit 2", lambda m_: f"{m_.group(1)} --private-root {pr_} --desk {desk_}{m_.group(2) or ''} || exit 2", t_)
     t_, nr_ = re.subn(r"read-guard\.mjs --by-origin \|\| exit 2", f"read-guard.mjs --by-origin --private-root {pr_} || exit 2", t_)
     t_, nw_ = re.subn(r"(harness-write-guard\.mjs --root \S+) \|\| exit 2", lambda m_: f"{m_.group(1)} --private-root {pr_} || exit 2", t_)
@@ -3890,7 +3949,7 @@ if r is not None:
             dn = s["permissions"]["deny"]
             if "Read(//vault/Money/**)" not in dn or "Read(//vault/Finance/**)" in dn: bad.append(f"{tag}: the test phase denies {[x for x in dn if x.startswith('Read(//vault/')]}, want Read(//vault/Money/**) and not Finance")
             wg = [h["command"] for e in s["hooks"]["PreToolUse"] for h in e["hooks"] if "write-guard" in h["command"]]
-            want = f"node /config/harness-write-guard.mjs --root {val(r, 'VAULT_ROOT')}/Home/Workspace --private-root {val(r, 'VAULT_ROOT')}/Private || exit 2"   # workers by plan Task 13
+            want = f"node /config/harness-write-guard.mjs --root {val(r, 'VAULT_ROOT')}/Home/Workspace --private-root {val(r, 'VAULT_ROOT')}/Private --core-reads http://127.0.0.1:{val(r, 'CORE_TOOLS_PORT')}/core-reads || exit 2"   # workers by plan Task 13; piece 2b
             if wg != [want] or val(r, "VAULT_ROOT") != "/vault/Probe-x": bad.append(f"{tag}: the write guard is {wg}, want [{want!r}] (VAULT_ROOT {val(r, 'VAULT_ROOT')!r})")
             if HAVE:
                 def check(settings):
@@ -5342,7 +5401,7 @@ else:
     for v, ok in (("/desk", True), ("", True), ("/run/desk-1", True), ("desk", False), ("/de sk", False), ("/desk/../x", False), ("/desk/./x", False), ("/.desk", False), ("/desk;rm", False), ("/desk/", False), ("//desk", False)):
         p = subprocess.run(["bash", "-c", 'set -eu; die() { echo "harness-start: $*" >&2; exit 2; }\n' + snippet + "\necho started"], env={"PATH": os.environ["PATH"], "HARNESS_DESK_ROOT": v}, capture_output=True, text=True)
         if (p.returncode == 0 and p.stdout.strip() == "started") != ok: bad.append(f"{tag}: HARNESS_DESK_ROOT={v!r}: exit {p.returncode} {p.stderr.strip()!r}, want {'a start' if ok else 'exit 2'}")
-    patch_ = [i for i, l in enumerate(sl) if "/config/settings.json /config/harness-settings.json \"$C/settings.json\"" in l and l.endswith('"${HARNESS_DESK_ROOT:-}"')]
+    patch_ = [i for i, l in enumerate(sl) if "/config/settings.json /config/harness-settings.json \"$C/settings.json\"" in l and l.endswith('"${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"')]   # piece 2b: the core's URL last
     if len(patch_) != 1 or not a[0] < patch_[0]: bad.append(f"{tag}: the check is not before the settings patch, which passes HARNESS_DESK_ROOT on ({len(patch_)} patches)")
 
 tag = "the ceilings name every tool the seeds' capabilities grant"

@@ -49,12 +49,20 @@
 #    with the core's port (floor-model.ts port(), from the built dist), and giving the port's private text word for word;
 #    private files, Part 3: its tree's desk ($D, the policy context's deskRoot, docs-grant.mjs --desk) holds keeper's and
 #    chief's job folders: the docs grant opens a private role's desk to it alone, and it reaches no other role's desk;
+#  - security review I1, piece 2b: the read, write and docs hooks run with --core-reads <a stub core> right after
+#    --private-root (the stub, core-stub.mjs below, answers by the run token it is sent; every case runs with one it allows),
+#    and each case that a hook lets through must have asked it exactly once, POST /core-reads as JSON with no bearer, body
+#    {tool, input: file_path, path and pattern alone, cwd}; one it denies, none. Homelab-only checks then run an allowed Read,
+#    Glob, Grep, convert and Edit against every refusal: no, or an empty, run token; no or a relative cwd; no usable
+#    --core-reads; each non-allow answer (400, 401, 500, 413, a JSON-RPC error body with 200, a refuse with 200, 201, text);
+#    no core listening; and a core that never answers (refused at about 10 s, inside the 15 s deadline). MultiEdit is refused
+#    before any question, and the RC lines' hooks (no flags) never ask;
 #  - it checks that harness-start.sh and claude.yaml still render those hook commands (the web and write hooks with their
 #    30 s timeout and onFailure block), and that web-guard.mjs carries naila's
 #    web-rules block byte for byte (the text between the web-rules:begin and web-rules:end lines, each once in both files, read
 #    from the source packages/harness/src/floor/web-rules.ts, so no build of naila is needed and a stale dist can't hide a drift).
-# Node (and helm with python3's yaml to render the prod setup) only: no containers, no network. The two hang cases and the deadline checks wait for real (about 5 s, 5 s and 15 s,
-# the two deadlines at once).
+# Node (and helm with python3's yaml to render the prod setup) only: no containers, no network but the stub core on 127.0.0.1. The two hang cases and the deadline checks wait for real (about 5 s, 5 s and 15 s,
+# the two deadlines at once; the core that never answers, about 10 s, all hooks at once).
 set -euo pipefail
 naila="${1:?usage: tests/floor-conformance.sh <naila-dir>}"
 repo="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -99,13 +107,46 @@ dns.promises.lookup = async (name) => {
 dns.lookup = (...args) => { const cb = args.at(-1); process.nextTick(() => cb(fail('ESTUB'))) }
 syncBuiltinESMExports()
 EOF
+cat > "$priv/core-stub.mjs" <<'EOF'
+// Test only (tests/floor-conformance.sh): the core's POST /core-reads as the read hooks see it (naila Engine.hookRead, security
+// review I1 piece 2), never part of the chart. Its answer is keyed by the X-Run-Token the hook sends (its kind: the part
+// before the first colon); every request is logged (STUB_CORE_LOG, one JSON line, written before the answer) so the checks
+// see what each hook asked.
+import { appendFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+const RPC = JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: 'internal error' }, id: null })
+const answers = {
+  allow: [200, JSON.stringify({ decision: 'allow', researched: false })],
+  'refuse-400': [400, JSON.stringify({ decision: 'refuse', reason: 'the tool input is not an object' })],
+  'refuse-401': [401, JSON.stringify({ decision: 'refuse', reason: 'the run token names no live run' })],
+  'refuse-500': [500, JSON.stringify({ decision: 'refuse', reason: "the run's researched marker could not be written" })],
+  'rpc-500': [500, RPC], 'rpc-413': [413, RPC], 'rpc-200': [200, RPC],
+  'refuse-200': [200, JSON.stringify({ decision: 'refuse', reason: 'no' })],
+  'allow-201': [201, JSON.stringify({ decision: 'allow', researched: false })],
+  'allow-text': [200, 'allow'],
+}
+const server = createServer((req, res) => {
+  let body = ''
+  req.on('data', (x) => { body += x })
+  req.on('end', () => {
+    const token = req.headers['x-run-token']
+    appendFileSync(process.env.STUB_CORE_LOG, `${JSON.stringify({ token, method: req.method, url: req.url, type: req.headers['content-type'], auth: req.headers.authorization, body })}\n`)
+    const kind = typeof token === 'string' ? token.replace(/:.*$/s, '') : ''
+    if (kind === 'hang') return   // never answers
+    const [status, text] = answers[kind] ?? [401, JSON.stringify({ decision: 'refuse', reason: 'unknown token' })]
+    res.writeHead(status, { 'content-type': 'application/json' }).end(text)
+  })
+})
+server.listen(0, '127.0.0.1', () => console.log(server.address().port))
+EOF
 cat > "$priv/run.mjs" <<'EOF'
 import { spawn, spawnSync } from 'node:child_process'
+import { createServer } from 'node:http'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
 
-const [repo, naila, casesFile, stub, configDir] = process.argv.slice(2)
+const [repo, naila, casesFile, stub, configDir, coreStub] = process.argv.slice(2)
 const FILES = join(repo, 'helm/assistant/files')
 const { tree, roles, cases } = JSON.parse(readFileSync(casesFile, 'utf8'))
 let fail = 0
@@ -166,14 +207,41 @@ if (typeof LEAD !== 'string') { bad('the role fixtures have no lead'); process.e
 const start = readFileSync(join(FILES, 'harness-start.sh'), 'utf8'), claudeYaml = readFileSync(join(repo, 'helm/assistant/templates/claude.yaml'), 'utf8')
 const WRITE_MATCHER = '^(Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__.*)$'
 for (const [file, text, s] of [
-  ['harness-start.sh', start, 'command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private || exit 2`'],
-  ['harness-start.sh', start, 'command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private${docsDesk}${docsExclude} || exit 2`'],
+  ['harness-start.sh', start, 'command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`'],
+  ['harness-start.sh', start, 'command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private --core-reads ${coreReads}${docsDesk}${docsExclude} || exit 2`'],
+  ['harness-start.sh', start, '"${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"'],
   ['harness-start.sh', start, 'const docsExclude = excluded.length ? ` --exclude ${excluded.map((x) => `${root}/${x}`).join(",")}` : ""'],
   ['harness-start.sh', start, 'const docsDesk = desk ? ` --desk ${desk}` : ""'],
-  ['harness-start.sh', start, `matcher: "${WRITE_MATCHER}", hooks: [{ type: "command", command: \`node /config/harness-write-guard.mjs --root \${root}/\${workspaces} --private-root \${root}/Private || exit 2\`, timeout: 30, onFailure: "block" }]`],
+  ['harness-start.sh', start, `matcher: "${WRITE_MATCHER}", hooks: [{ type: "command", command: \`node /config/harness-write-guard.mjs --root \${root}/\${workspaces} --private-root \${root}/Private --core-reads \${coreReads} || exit 2\`, timeout: 30, onFailure: "block" }]`],
   ['harness-start.sh', start, 'matcher: "WebFetch|WebSearch", hooks: [{ type: "command", command: "node /config/web-guard.mjs --by-worker || exit 2", timeout: 30, onFailure: "block" }]'],
   ['claude.yaml', claudeYaml, '"matcher": "WebFetch|WebSearch", "hooks": [{ "type": "command", "command": "node /config/web-guard.mjs" }]'],
 ]) if (!text.includes(s)) bad(`${file} no longer renders ${s}`)
+
+// Security review I1, piece 2b: the harness's read hooks ask the core before a read runs (POST /core-reads, the run's token
+// as X-Run-Token, {tool, input: its file_path, path and pattern alone, cwd}) and let it run only on 200 with decision allow.
+// The stub core (core-stub.mjs, its own process: the hooks run under spawnSync) answers by token; each case runs with a
+// token of kind allow, so it reaches its verdict as before, and the log says what the hook asked.
+const coreLog = join(mkdtempSync(join(tmpdir(), 'corelog-')), 'log')
+writeFileSync(coreLog, '')
+const coreProc = spawn(process.execPath, [coreStub], { env: { PATH: process.env.PATH, STUB_CORE_LOG: coreLog }, stdio: ['ignore', 'pipe', 'inherit'] })
+const corePort = await new Promise((resolve, reject) => { coreProc.stdout.once('data', (x) => resolve(Number(String(x).trim()))); coreProc.once('exit', () => reject(new Error('the stub core did not start'))) })
+const CORE = `http://127.0.0.1:${corePort}/core-reads`
+process.on('exit', () => coreProc.kill('SIGKILL'))
+const coreAsks = (token) => readFileSync(coreLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.token === token)
+// the tools the hooks ask about (naila HOOK_READS), and the question's input: file_path, path and pattern alone, as given
+const ASKED = new Set(['Read', 'Glob', 'Grep', 'Edit', 'MultiEdit', 'mcp__docs__convert'])
+const question = (tool, input, cwd) => ({ tool, input: Object.fromEntries(['file_path', 'path', 'pattern'].filter((k) => Object.hasOwn(input ?? {}, k)).map((k) => [k, input[k]])), cwd })
+// what the hook asked the core under `token`: one POST /core-reads with the question when it let a read through, none
+// otherwise (a local deny stays a deny, and the core is asked only when the hook's own checks would allow)
+const askedRight = (token, tool, input, cwd, allowed) => {
+  const got = coreAsks(token), wantOne = allowed && ASKED.has(tool)
+  if (!wantOne) return got.length === 0 ? undefined : `asked the core ${got.length} time(s), want none`
+  if (got.length !== 1) return `asked the core ${got.length} time(s), want once`
+  const [a] = got, q = question(tool, input, cwd)
+  if (a.method !== 'POST' || a.url !== '/core-reads' || a.type !== 'application/json' || a.auth !== undefined) return `asked ${a.method} ${a.url} (${a.type}, auth ${a.auth}), want POST /core-reads as JSON, no bearer`
+  if (a.body !== JSON.stringify(q)) return `asked ${a.body}, want ${JSON.stringify(q)}`
+  return undefined
+}
 
 // One tree for every case: no hook writes into it (the web guard writes only into its case's own slots folder), and
 // docs-grant's only change (its chmod) touches the literal /home/claude/.claude/uploads, never this tree, so no case can
@@ -188,7 +256,8 @@ const mount = join(t, tree.mount), uploads = join(t, tree.uploads)
 // workers by plan Task 13: every hook takes --private-root <phase root>/Private (the core's policy default, PolicyContext
 // privateRoot), at harness-start.sh's fixed position: after --by-origin, after --root, after --root and before --desk/--exclude
 const hookArgs = (c, root, exclude, desk, up = uploads) => {
-  const pr = ['--private-root', `${root}/Private`]
+  // piece 2b: each vault hook names the core's /core-reads right after --private-root, as harness-start.sh renders it
+  const pr = ['--private-root', `${root}/Private`, '--core-reads', CORE]
   switch (c.claude) {
     case 'hook:read-guard': return ['read-guard.mjs', '--by-origin', ...pr]
     case 'hook:write-guard': return ['harness-write-guard.mjs', '--root', `${root}/${WS}`, ...pr]
@@ -241,7 +310,8 @@ for (const c of cases.filter((x) => x.claude.startsWith('hook:'))) {
   catch (e) { bad(`${c.id} ${c.what}: hookEnv throws: ${e.message}`); continue }
   if (core.HARNESS_CAPS !== caps) { bad(`${c.id}: HARNESS_CAPS drift (hookEnv ${JSON.stringify(core.HARNESS_CAPS)}, the case's ${JSON.stringify(caps)})`); continue }
   const slots = slotsWith(c.web?.used)
-  const env = { PATH: process.env.PATH, ...core, HARNESS_WEB_SLOTS: slots }
+  const token = `allow:${c.id}`
+  const env = { PATH: process.env.PATH, ...core, HARNESS_WEB_SLOTS: slots, HARNESS_RUN_TOKEN: token }
   const input = JSON.stringify({ tool_name: c.tool, tool_input: subst(c.input, tok), cwd })
   const want = c.hook ?? c.expect
   // in the run's cwd, as Claude Code runs a hook command
@@ -250,6 +320,7 @@ for (const c of cases.filter((x) => x.claude.startsWith('hook:'))) {
   if (r.status !== 0) { bad(`${c.id} ${c.what}: ${hook} exited ${r.status}: ${(r.stderr ?? '').trim().split('\n').pop()}`); continue }
   const denied = /"permissionDecision":"deny"/.test(r.stdout)
   if (denied !== (want === 'deny')) { bad(`${c.id} ${c.what}: ${hook} ${denied ? 'denies' : 'does not deny'} (want ${want}) ${r.stdout.trim()}`); continue }
+  if (c.claude !== 'hook:web-guard') { const why = askedRight(token, c.tool, subst(c.input, tok), cwd, !denied); if (why) { bad(`${c.id} ${c.what}: ${hook} ${why}`); continue } }
   if (c.claude === 'hook:web-guard') {
     const o = out(r), why = []
     if (o?.permissionDecision !== want) why.push(`decision ${o?.permissionDecision}, want ${want}`)
@@ -291,7 +362,7 @@ else {
     const ctx = { phase: c.run.phase, vaultRoot: root, vaultMount: mount, vaultExclude: ph.exclude, uploadsRoot: uploads, workRoot: join(t, tree.work), claudeHome: tree.home }
     const core = hookEnv({ worker: c.run.role, on: c.run.on, ...(c.run.origin === undefined ? {} : { origin: c.run.origin }), asked: c.run.asked }, ctx)
     const [hook, ...args] = hookArgs(c, root, exclude, join(t, 'desk'))
-    const r = spawnSync(process.execPath, [join(FILES, hook), ...args], { cwd, input: JSON.stringify({ tool_name: c.tool, tool_input: subst(c.input, tok), cwd }), env: { PATH: process.env.PATH, ...core }, encoding: 'utf8', timeout: 20000 })
+    const r = spawnSync(process.execPath, [join(FILES, hook), ...args], { cwd, input: JSON.stringify({ tool_name: c.tool, tool_input: subst(c.input, tok), cwd }), env: { PATH: process.env.PATH, ...core, HARNESS_RUN_TOKEN: `allow:desk:${c.id}` }, encoding: 'utf8', timeout: 20000 })
     const denied = /"permissionDecision":"deny"/.test(r.stdout)
     if (r.status !== 0 || denied !== ((c.hook ?? c.expect) === 'deny')) { bad(`${c.id} ${c.what}: with --desk, docs-grant.mjs ${denied ? 'denies' : 'does not deny'} (exit ${r.status}), want ${c.hook ?? c.expect} as without it`); continue }
     dagree++
@@ -323,13 +394,13 @@ else {
       policy = policyFor(run.worker, stub, ctx, { ...(run.origin === undefined ? {} : { origin: run.origin }), asked: run.asked })
     } catch (e) { bad(`${c.id} ${c.what}: the core's policy throws: ${e.message}`); continue }
     const port = await grantDocs(policy, input.path)
-    const args = ['--by-caps', '--uploads', duploads, '--root', root, '--private-root', `${root}/Private`, '--desk', desk, ...(exclude.length ? ['--exclude', exclude.map((x) => `${root}/${x}`).join(',')] : [])]
-    const r = spawnSync(process.execPath, [join(FILES, 'docs-grant.mjs'), ...args], { cwd, input: JSON.stringify({ tool_name: c.tool, tool_input: input, cwd }), env: { PATH: process.env.PATH, ...core }, encoding: 'utf8', timeout: 20000 })
+    const args = ['--by-caps', '--uploads', duploads, '--root', root, '--private-root', `${root}/Private`, '--core-reads', CORE, '--desk', desk, ...(exclude.length ? ['--exclude', exclude.map((x) => `${root}/${x}`).join(',')] : [])]
+    const r = spawnSync(process.execPath, [join(FILES, 'docs-grant.mjs'), ...args], { cwd, input: JSON.stringify({ tool_name: c.tool, tool_input: input, cwd }), env: { PATH: process.env.PATH, ...core, HARNESS_RUN_TOKEN: `allow:dk:${c.id}` }, encoding: 'utf8', timeout: 20000 })
     if (r.status !== 0) { bad(`${c.id} ${c.what}: docs-grant.mjs exited ${r.status}`); continue }
     const hook = /"permissionDecision":"deny"/.test(r.stdout) ? 'deny' : 'allow', theirs = port.ok ? 'allow' : 'deny'
     if (hook !== c.expect || theirs !== c.expect) { bad(`${c.id} ${c.what}: docs-grant.mjs --desk ${hook}s, the port ${theirs}s, want ${c.expect} ${r.stdout.trim()} ${port.reason ?? ''}`); continue }
     // without --desk a desk root is outside --root: the hook denies the case (it fails closed, as it did before the desk)
-    const r0 = spawnSync(process.execPath, [join(FILES, 'docs-grant.mjs'), ...args.filter((a, i) => a !== '--desk' && args[i - 1] !== '--desk')], { cwd, input: JSON.stringify({ tool_name: c.tool, tool_input: input, cwd }), env: { PATH: process.env.PATH, ...core }, encoding: 'utf8', timeout: 20000 })
+    const r0 = spawnSync(process.execPath, [join(FILES, 'docs-grant.mjs'), ...args.filter((a, i) => a !== '--desk' && args[i - 1] !== '--desk')], { cwd, input: JSON.stringify({ tool_name: c.tool, tool_input: input, cwd }), env: { PATH: process.env.PATH, ...core, HARNESS_RUN_TOKEN: `allow:dk0:${c.id}` }, encoding: 'utf8', timeout: 20000 })
     if (!/"permissionDecision":"deny"/.test(r0.stdout) && (core.HARNESS_DOCS_ROOTS ?? '').split(',').some((e) => e.startsWith(`${desk}/`))) { bad(`${c.id} ${c.what}: without --desk docs-grant.mjs lets a desk root through`); continue }
     dagree++
   }
@@ -438,7 +509,7 @@ else {
     const [hook, ...args] = hookArgs(c, root, exclude, pdesk, puploads)
     // the hook input as Claude Code gives it: the session's id and transcript (~/.claude/projects/<cwd's slug>/<id>.jsonl)
     const r = spawnSync(process.execPath, [hookFile(hook), ...args], { cwd, input: JSON.stringify({ tool_name: c.tool, tool_input: input, cwd, ...session(tok.$S) }),
-      env: { PATH: process.env.PATH, ...core, HARNESS_WEB_SLOTS: slotsWith() }, encoding: 'utf8', timeout: 20000 })
+      env: { PATH: process.env.PATH, ...core, HARNESS_WEB_SLOTS: slotsWith(), HARNESS_RUN_TOKEN: `allow:priv:${c.id}` }, encoding: 'utf8', timeout: 20000 })
     if (r.status !== 0) { bad(`${c.id} ${c.what}: ${hook} exited ${r.status}: ${(r.stderr ?? '').trim().split('\n').pop()}`); continue }
     const want = c.hook ?? c.expect, mine = /"permissionDecision":"deny"/.test(r.stdout) ? 'deny' : 'allow', portV = theirs.ok ? 'allow' : 'deny'
     if (mine !== want || portV !== want) { bad(`${c.id} ${c.what}: ${hook} ${mine}s, the port ${portV}s, want ${want} ${r.stdout.trim()} ${theirs.reason ?? ''}`); continue }
@@ -463,7 +534,7 @@ else {
       ['its own, a session id that is a path', `${phome}/projects/${slug}/s1/tool-results/t.txt`, { session_id: '../s1', transcript_path: `${phome}/projects/${slug}/../s1.jsonl` }, 'deny']]) {
       pn++
       const r = spawnSync(process.execPath, [hookFile(hook), ...args], { cwd, input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: file }, cwd, ...sess }),
-        env: { PATH: process.env.PATH, ...core }, encoding: 'utf8', timeout: 20000 })
+        env: { PATH: process.env.PATH, ...core, HARNESS_RUN_TOKEN: 'allow:results' }, encoding: 'utf8', timeout: 20000 })
       const mine = r.status !== 0 ? `exit ${r.status}` : /"permissionDecision":"deny"/.test(r.stdout) ? 'deny' : 'allow'
       if (mine !== want) bad(`read-guard, keeper reads ${what}: ${mine}, want ${want}`)
       else pagree++
@@ -598,6 +669,114 @@ for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'mcp__vault__w
 for (const tool of ['TodoWrite', 'Read', 'mcp__vault__read_note', 'mcp__vault__search', 'mcp__finance__add_transaction', 'mcp__core__ask_worker', 'WebFetch'])
   if (m.test(tool)) bad(`the write guard's matcher also hooks ${tool}`)
 console.log(`${extra} homelab-only web-guard and write-guard checks run`)
+
+// Security review I1, piece 2b (homelab only: the shared cases run with a core that allows): each read hook asks the core
+// before the read runs (read-guard for Read, Glob and Grep; docs-grant for the docs conversion; the write guard for Edit, and
+// MultiEdit, which it refuses by itself first) and lets the read run only on 200 with decision allow. Any other answer, a
+// JSON-RPC error body, no answer, a core that never answers (the hook's own 10 s timeout, well inside the 15 s deadline), a
+// missing or empty run token (a web-only run, the researcher's, carries one too: the core decides from the run), a hook input
+// with no absolute cwd, or no usable --core-reads is a deny. The question holds file_path, path and pattern alone, plus the
+// cwd: never an Edit's strings (the core's body limit is 256 KB). The RC lines' hooks (no flags) never ask.
+let cn = 0
+const lines = () => readFileSync(coreLog, 'utf8').split('\n').filter(Boolean).length
+// one allowed shared case per hook and tool, prepared as the loop above runs it
+const prep = (c) => {
+  const ph = tree.phases[c.run.phase], root = join(t, ph.root), exclude = c.run.phase === 'real' ? ph.exclude : []
+  const cwd = join(t, tree.work, c.run.role)
+  const tok = { $V: mount, $U: uploads, $W: posix.join(root, 'Naila', 'Workspace', c.run.role), $H: tree.home, $S: cwd.replace(/[^a-zA-Z0-9]/g, '-') }
+  const ctx = { phase: c.run.phase, vaultRoot: root, vaultMount: mount, vaultExclude: ph.exclude, uploadsRoot: uploads, workRoot: join(t, tree.work), claudeHome: tree.home }
+  const core = hookEnv({ worker: c.run.role, on: c.run.on, ...(c.run.origin === undefined ? {} : { origin: c.run.origin }), asked: c.run.asked }, ctx)
+  const [hook, ...args] = hookArgs(c, root, exclude)
+  return { hook, args, cwd, input: subst(c.input, tok), env: { PATH: process.env.PATH, ...core, HARNESS_WEB_SLOTS: slotsWith() } }
+}
+const bases = [['hook:read-guard', 'Glob'], ['hook:read-guard', 'Grep'], ['hook:docs-grant', 'mcp__docs__convert'], ['hook:write-guard', 'Edit']].map(([claude, tool]) => {
+  const c = cases.find((x) => x.claude === claude && x.tool === tool && (x.hook ?? x.expect) === 'allow')
+  if (c === undefined) bad(`core-reads: no allowed ${tool} case of ${claude} in ${casesFile}`)
+  return c === undefined ? undefined : { c, ...prep(c) }
+}).filter(Boolean)
+// a Read: the shared cases leave every allowed Read to the settings, so it is the allowed Grep's run reading a file in the
+// folder that Grep searched (the read guard lets it through: no ~/.claude path, no private folder)
+{
+  const g = bases.find((x) => x.c.tool === 'Grep')
+  if (g === undefined) bad('core-reads: no allowed Grep case to read in')
+  else bases.unshift({ ...g, c: { ...g.c, tool: 'Read', id: `${g.c.id}/Read` }, input: { file_path: posix.join(g.input.path ?? g.cwd, 'note.md') } })
+}
+// the hook's run: its verdict (allow: no deny printed), its exit, and the requests the core got under `token` (all of them
+// when the token is absent or empty: none may arrive)
+const hookRun = (b, o = {}) => {
+  const env = { ...b.env, ...(o.token === undefined ? {} : { HARNESS_RUN_TOKEN: o.token }), ...(o.env ?? {}) }
+  if (o.noToken) delete env.HARNESS_RUN_TOKEN
+  const ev = { tool_name: b.c.tool, tool_input: o.input ?? b.input, ...(o.cwd === null ? {} : { cwd: o.cwd ?? b.cwd }) }
+  const before = lines(), t0 = Date.now()
+  const r = spawnSync(process.execPath, [join(FILES, b.hook), ...(o.args ?? b.args)], { cwd: b.cwd, input: JSON.stringify(ev), env, encoding: 'utf8', timeout: 20000 })
+  const all = readFileSync(coreLog, 'utf8').split('\n').filter(Boolean).slice(before).map((l) => JSON.parse(l))
+  return { status: r.status, verdict: /"permissionDecision":"deny"/.test(r.stdout) ? 'deny' : 'allow', asks: all, ms: Date.now() - t0, stdout: r.stdout }
+}
+const coreCheck = (b, what, o, want, wantAsks) => {
+  cn++
+  const r = hookRun(b, o), why = []
+  if (r.status !== 0) why.push(`exit ${r.status}`)
+  if (r.verdict !== want) why.push(`${r.verdict}s, want ${want} ${r.stdout.trim()}`)
+  if (r.asks.length !== wantAsks) why.push(`asked the core ${r.asks.length} time(s), want ${wantAsks}`)
+  if (r.ms > 5000) why.push(`took ${r.ms} ms`)
+  if (why.length) bad(`core-reads: ${b.hook} ${b.c.tool} (${b.c.id}) ${what}: ${why.join('; ')}`)
+  return r
+}
+const withArgs = (b, f) => b.args.flatMap((a, i) => (a === '--core-reads' ? f(b.args[i + 1]) : b.args[i - 1] === '--core-reads' ? [] : [a]))
+const closed = await new Promise((resolve) => { const sv = createServer(); sv.listen(0, '127.0.0.1', () => { const port = sv.address().port; sv.close(() => resolve(port)) }) })
+for (const b of bases) {
+  // allowed: one question, file_path, path and pattern alone (a 300 KB field the tool input carries is never sent), and the cwd
+  {
+    cn++
+    const big = { ...b.input, new_string: 'x'.repeat(300000), limit: 5 }, token = `allow:big:${b.c.id}`
+    const r = hookRun(b, { token, input: big }), why = askedRight(token, b.c.tool, big, b.cwd, r.verdict === 'allow')
+    if (r.status !== 0 || r.verdict !== 'allow' || why) bad(`core-reads: ${b.hook} ${b.c.tool} (${b.c.id}) with a core that allows: exit ${r.status}, ${r.verdict}, ${why ?? 'asked right'}`)
+    else if (JSON.parse(r.asks[0].body).input.new_string !== undefined) bad(`core-reads: ${b.hook} ${b.c.tool} sent new_string`)
+  }
+  coreCheck(b, "with no HARNESS_RUN_TOKEN (a run that is no web run, with none: refused, never let through unasked)", { noToken: true }, 'deny', 0)
+  coreCheck(b, 'with an empty HARNESS_RUN_TOKEN', { token: '' }, 'deny', 0)
+  coreCheck(b, 'with no cwd in the hook input (the hook never guesses one)', { token: `allow:nocwd:${b.c.id}`, cwd: null }, 'deny', 0)
+  coreCheck(b, 'with a relative cwd', { token: `allow:relcwd:${b.c.id}`, cwd: 'work' }, 'deny', 0)
+  coreCheck(b, 'with no --core-reads', { token: `allow:noflag:${b.c.id}`, args: withArgs(b, () => []) }, 'deny', 0)
+  coreCheck(b, 'with --core-reads and no URL after it (the last argument)', { token: `allow:nourl:${b.c.id}`, args: [...withArgs(b, () => []), '--core-reads'] }, 'deny', 0)
+  coreCheck(b, 'with --core-reads naming another host', { token: `allow:host:${b.c.id}`, args: withArgs(b, () => ['--core-reads', `http://core.example:${corePort}/core-reads`]) }, 'deny', 0)
+  coreCheck(b, 'with --core-reads naming another path (/mcp)', { token: `allow:path:${b.c.id}`, args: withArgs(b, () => ['--core-reads', `http://127.0.0.1:${corePort}/mcp`]) }, 'deny', 0)
+  coreCheck(b, 'with --core-reads over https', { token: `allow:tls:${b.c.id}`, args: withArgs(b, () => ['--core-reads', `https://127.0.0.1:${corePort}/core-reads`]) }, 'deny', 0)
+  for (const kind of ['refuse-400', 'refuse-401', 'refuse-500', 'rpc-500', 'rpc-413', 'rpc-200', 'refuse-200', 'allow-201', 'allow-text', 'unknown'])
+    coreCheck(b, `when the core answers ${kind}`, { token: `${kind}:${b.c.id}` }, 'deny', 1)
+  coreCheck(b, 'when no core listens (connection refused)', { token: `allow:closed:${b.c.id}`, args: withArgs(b, () => ['--core-reads', `http://127.0.0.1:${closed}/core-reads`]) }, 'deny', 0)
+}
+// MultiEdit: the write guard refuses it by itself, before any question
+{
+  const b = bases.find((x) => x.c.tool === 'Edit')
+  if (b) coreCheck({ ...b, c: { ...b.c, tool: 'MultiEdit' } }, 'MultiEdit (refused by the write guard itself)', { token: `allow:multi:${b.c.id}`, input: { file_path: b.input.file_path, edits: [] } }, 'deny', 0)
+}
+// the RC lines' read guard and docs grant (no flags) never ask the core, a token in their env or not
+for (const b of bases.filter((x) => x.hook !== 'harness-write-guard.mjs')) {
+  cn++
+  const r = hookRun(b, { token: `allow:rc:${b.c.id}`, args: [] })
+  if (r.status !== 0 || r.asks.length !== 0) bad(`core-reads: ${b.hook} without flags (the RC lines) asked the core ${r.asks.length} time(s) (exit ${r.status})`)
+}
+// a core that never answers: refused by the hook's own timeout, about 10 s, well inside the 15 s deadline (all at once)
+await Promise.all(bases.map((b) => new Promise((resolve) => {
+  cn++
+  const t0 = Date.now(), child = spawn(process.execPath, [join(FILES, b.hook), ...b.args], { cwd: b.cwd, env: { ...b.env, HARNESS_RUN_TOKEN: `hang:${b.c.id}` }, stdio: ['pipe', 'pipe', 'pipe'] })
+  let so = ''
+  child.stdout.on('data', (x) => { so += x })
+  child.stdin.end(JSON.stringify({ tool_name: b.c.tool, tool_input: b.input, cwd: b.cwd }))
+  const kill = setTimeout(() => child.kill('SIGKILL'), 25000)
+  child.on('close', (code) => {
+    clearTimeout(kill)
+    const ms = Date.now() - t0, why = []
+    if (code !== 0 && code !== 2) why.push(`exit ${code}`)
+    if (!/"permissionDecision":"deny"/.test(so)) why.push(`printed ${JSON.stringify(so)}`)
+    if (ms < 9000 || ms > 13000) why.push(`took ${ms} ms, want about 10000 (under the 15 s deadline)`)
+    if (coreAsks(`hang:${b.c.id}`).length !== 1) why.push(`asked the core ${coreAsks(`hang:${b.c.id}`).length} time(s), want once`)
+    if (why.length) bad(`core-reads: ${b.hook} ${b.c.tool} with a core that never answers: ${why.join('; ')}`)
+    resolve()
+  })
+})))
+console.log(`${cn} homelab-only core-reads checks run (${bases.map((b) => `${b.hook} ${b.c.tool}`).join(', ')})`)
 process.exit(fail || agree !== n || dagree !== dn || pagree !== pn ? 1 : 0)
 EOF
-node "$priv/run.mjs" "$repo" "$naila" "$cases" "$priv/dns-stub.mjs" "$priv/config"
+node "$priv/run.mjs" "$repo" "$naila" "$cases" "$priv/dns-stub.mjs" "$priv/config" "$priv/core-stub.mjs"

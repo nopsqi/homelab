@@ -15,6 +15,8 @@
 // absolute Glob pattern's literal folders (up to its first wildcard segment), else its `path`, else the cwd. Names compare
 // case-insensitively (NFC, lower case), DIR as named and as its real path. A missing, empty, relative or dotted DIR denies
 // every call.
+// --core-reads URL (security review I1, piece 2b; the harness runs, required with --by-origin or --private-root): a call the
+// checks below would let through is asked of the core first (askCore below), and runs only when the core allows it.
 // Fix round 2 of batch D: with --by-origin (or --private-root) a run reads only its own session's tool-results:
 // ~/.claude/projects/<P>/<session_id>/tool-results/, where <P> is the folder of its transcript and both come from Claude
 // Code's own hook input (transcript_path ~/.claude/projects/<P>/<session_id>.jsonl, session_id), never from the model. Each
@@ -43,6 +45,36 @@ const needPrivate = byOrigin || prAt >= 0
 const PR = needPrivate && plainAbs(prArg) ? prArg.replace(/\/+$/, '') : ''   // '' (none, or `/`): every call is denied
 const worker = process.env.HARNESS_WORKER, ownEnv = process.env.HARNESS_PRIVATE_OWN
 const ownName = PR && typeof worker === 'string' && /^[a-z][a-z0-9-]*$/.test(worker) && plainAbs(ownEnv) && ownEnv.replace(/\/+$/, '') === `${PR}/${worker}` ? fold(worker) : undefined
+
+// Security review I1, piece 2b: before a read runs, the hook asks the core (naila Engine.hookRead): POST --core-reads URL (a
+// plain http://127.0.0.1:<port>/core-reads: harness-start.sh renders it from CORE_TOOLS_PORT) with the run's own token
+// (X-Run-Token: HARNESS_RUN_TOKEN, which the core sets for every run, the researcher's too) and {tool, input, cwd}: the
+// input's file_path, path and pattern alone (an Edit's strings could pass the core's 256 KB limit), and Claude Code's cwd. The
+// core taints the run's chain and writes its researched marker before it answers, so the taint is in place before the read
+// happens. Only 200 with decision allow lets the read run: any other answer, a body that isn't that JSON (the core's
+// JSON-RPC errors), no answer within CORE_READS_MS (well inside the hooks' 15 s deadline), a missing or empty token, a hook
+// input with no absolute cwd (never guessed) or no usable --core-reads is a refusal. Returns the refusal, or undefined.
+const CORE_READS_MS = 10000
+async function askCore(e) {
+  const at = process.argv.indexOf('--core-reads'), url = at < 0 ? undefined : process.argv[at + 1]
+  if (typeof url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d{1,5}\/core-reads$/.test(url)) return 'No core is named for this run (--core-reads), so the read is refused.'
+  const token = process.env.HARNESS_RUN_TOKEN
+  if (typeof token !== 'string' || token === '') return 'This run has no run token, so the core cannot check the read: it is refused.'
+  if (typeof e?.cwd !== 'string' || !e.cwd.startsWith('/')) return 'The hook input names no working folder, so the read is refused.'
+  const i = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {}
+  const input = Object.fromEntries(['file_path', 'path', 'pattern'].filter((k) => Object.hasOwn(i, k)).map((k) => [k, i[k]]))
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-run-token': token },
+      body: JSON.stringify({ tool: e.tool_name, input, cwd: e.cwd }), signal: AbortSignal.timeout(CORE_READS_MS) })
+    const text = await res.text()
+    let a
+    try { a = JSON.parse(text) } catch { /* not the core's JSON: refused below */ }
+    if (res.status === 200 && a?.decision === 'allow') return undefined
+    return `The core refused the read (${res.status}${typeof a?.reason === 'string' ? `: ${a.reason}` : ''}).`
+  } catch {
+    return 'The core did not answer, so the read is refused.'
+  }
+}
 
 /** The real path of p, or of its nearest existing ancestor (globs and files that don't exist yet). */
 const real = (p) => {
@@ -84,7 +116,8 @@ const searchRoot = () => {
   return resolve(e.cwd ?? '/', home(typeof i.path === 'string' && i.path !== '' ? i.path : (e.cwd ?? '/')))
 }
 const atOrAbove = (x) => { const f = fold(x); return prs.some((r) => f === r || f === '/' || r.startsWith(`${f}/`)) }
-const deny = (why) => console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }))
+let denied = false
+const deny = (why) => { denied = true; console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } })) }
 // Patterns get the plain wildcards only (*, ?, **: none of them climbs past a `/`). Braces can hold absolute or `..`
 // alternatives, classes and escapes can spell `..` without the text: all refused, on the raw pattern, wherever the
 // search starts. Covers Glob's pattern and Grep's file filter.
@@ -96,3 +129,5 @@ else if (!e.tool_name || paths.some(inside) || raw.some(wild)) deny(why)
 else if (paths.some(above)) deny('That search would include ~/.claude: search a narrower folder (the vault, an upload folder, your own folder).')
 else if (PR && e.tool_name !== 'Read' && (() => { const r = searchRoot(); return [r, real(r)].some(atOrAbove) })()) deny(PRIVATE_SEARCH)
 else if (PR && [...raw, ...paths].some(othersPrivate)) deny(PRIVATE_TEXT)
+// the harness runs: what the checks above let through runs only when the core allows it (a deny stays a deny)
+if (!denied && needPrivate) { const why = await askCore(e); if (why !== undefined) deny(why) }

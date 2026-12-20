@@ -6253,6 +6253,35 @@ else:
         r = run(d, accts)
         if r.returncode != 0 or "is a symlink" not in r.stderr: bad.append(f"{tag}: a symlinked accounts home: exit {r.returncode}, {r.stderr.strip()[-200:]!r}")
     finally: shutil.rmtree(d)
+# Multiple accounts Task 11: the login sidecar's LOGIN_ACCOUNTS and the alerts per account (call 12)
+tag = "login accounts"
+def login_env(r, name):
+    c = next(c for c in r[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "login")
+    return next((e.get("value") for e in c["env"] if e["name"] == name), None)
+def harness_rules(r): return {x["alert"]: x for g in r[("PrometheusRule", "assistant-harness-login")]["spec"]["groups"] for x in g["rules"]}
+if login_env(prod, "LOGIN_ACCOUNTS") != "main,second": bad.append(f"{tag}: prod's LOGIN_ACCOUNTS is {login_env(prod, 'LOGIN_ACCOUNTS')!r}, want 'main,second'")
+rp = harness_rules(prod)
+if rp["NailaHarnessLoggedOut"]["expr"] != 'naila_claude_logged_in{job="assistant-harness-login",account="main"} == 0' or rp["NailaHarnessLoggedOut"]["labels"] != {"severity": "critical"}: bad.append(f"{tag}: prod's NailaHarnessLoggedOut is {rp['NailaHarnessLoggedOut']['expr']!r} {rp['NailaHarnessLoggedOut']['labels']}")
+al = rp.get("NailaHarnessAccountLoggedOut", {})
+if (al.get("expr"), al.get("for"), al.get("labels"), al.get("annotations")) != ('naila_claude_logged_in{job="assistant-harness-login",account!="main"} == 0', "10m", {"severity": "warning"},
+        {"summary": "Claude account {{ $labels.account }} of the harness pod is logged out", "description": "Naila can't fail over to it. Log it in at https://naila.nopsqi.dev/harness"}): bad.append(f"{tag}: prod's NailaHarnessAccountLoggedOut is {al}")
+if any("expiry" in a_ or "expiry" in x_["expr"] for a_, x_ in rp.items()): bad.append(f"{tag}: the harness rules hold a token-expiry rule")
+p = render("--set-json", 'harness.providerAccounts={"claude-subscription":["main"]}')
+if p.returncode != 0: bad.append(f"{tag}: a one-account render failed: {p.stderr.strip()[-200:]!r}")
+else:
+    one = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(p.stdout) if d}
+    ro = harness_rules(one)
+    if "NailaHarnessAccountLoggedOut" in ro or "account" in ro["NailaHarnessLoggedOut"]["expr"]: bad.append(f"{tag}: a one-account render has the account rule or an account selector: {ro['NailaHarnessLoggedOut']['expr']!r}")
+    if login_env(one, "LOGIN_ACCOUNTS") != "main": bad.append(f"{tag}: a one-account render's LOGIN_ACCOUNTS is {login_env(one, 'LOGIN_ACCOUNTS')!r}")
+p = render("--set-json", "harness.providerAccounts={}")
+if p.returncode == 0:
+    none = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(p.stdout) if d}
+    if login_env(none, "LOGIN_ACCOUNTS") is not None or "account" in harness_rules(none)["NailaHarnessLoggedOut"]["expr"] or "NailaHarnessAccountLoggedOut" in harness_rules(none): bad.append(f"{tag}: the no-accounts render has LOGIN_ACCOUNTS or an account rule")
+sc = next(c for c in prod[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "login")
+if {"name": "home", "mountPath": "/home/claude"} not in sc["volumeMounts"] or any(m.get("readOnly") and m["name"] == "home" for m in sc["volumeMounts"]): bad.append(f"{tag}: the sidecar does not mount the home volume writable")
+if subprocess.run(["git", "diff", "--quiet", ref, "--", "helm/assistant/templates/login.yaml"]).returncode != 0: bad.append(f"{tag}: login.yaml (the RC pod's) differs from {ref}'s")
+rc_ = lambda r: {k: v for k, v in r.items() if k[1].startswith("assistant-login")}
+if not rc_(prod) or rc_(prod) != rc_(prod_ref): bad.append(f"{tag}: the RC login objects differ from {ref}'s render")
 # the whole render: <git-ref>'s but for this plan's lists and the checksums
 OK_KEYS = {CC: {"read-guard.mjs", "harness-settings.json", "harness-start.sh"}, HC: {"harness-start.sh"}}
 def pods_env(r, drop):
@@ -6261,10 +6290,11 @@ def pods_env(r, drop):
         t = r[dk]["spec"]["template"]
         t["metadata"].get("annotations", {}).pop("checksum/config", None)
         if dk == H:
-            for c in t["spec"]["containers"]: c["env"] = [e for e in c.get("env", []) if e["name"] != drop]
+            for c in t["spec"]["containers"]: c["env"] = [e for e in c.get("env", []) if e["name"] not in (drop, "LOGIN_ACCOUNTS")]
+    r.pop(("PrometheusRule", "assistant-harness-login"), None)   # Task 11's own checks above hold its alerts
     return r
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
-    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, harness-start.sh, the read guard, the static settings) and the checksums"
+    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, LOGIN_ACCOUNTS, harness-start.sh, the read guard, the static settings, the harness login alerts) and the checksums"
     sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
     for k in sorted(set(sa) | set(sb)):
         x, y = sa.get(k), sb.get(k)

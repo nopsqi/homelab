@@ -237,6 +237,58 @@ printf '%s' "$usage" | grep -qF -- '[--db ' || die "prepare.js predates workers 
 # No agent file holds a write credential: every one the image declares (WRITE_CREDENTIALS), enabled or not, whose value is in
 # the env (only the core keeps them).
 wcreds=$(node -e 'import(process.argv[1]).then((m) => { if (!Array.isArray(m.WRITE_CREDENTIALS) || !m.WRITE_CREDENTIALS.every((n) => typeof n === "string" && /^[A-Z][A-Z0-9_]*$/.test(n))) process.exit(2); console.log(m.WRITE_CREDENTIALS.join(" ")) }, (e) => { console.error(String(e?.message ?? e)); process.exit(2) })' "$SERVICES_JS") || die "could not read WRITE_CREDENTIALS from $SERVICES_JS"
+# Multi-account: each further claude-subscription account (HARNESS_PROVIDER_ACCOUNTS, the ids after the first, which is ~/.claude
+# itself) has its own config dir ~/.claude-accounts/<id> (0700, this uid), where its login (.credentials.json, written by the login
+# page, never here) and its own .claude.json state live. Every start copies account 1's static layer into it (agents/ replaced,
+# settings.json; both compared byte for byte), links its projects to account 1's session store, so a session resumes on whichever
+# account answers (the core's credentialStatus checks exactly these four), and merges .claude.json: its own keys (oauthAccount,
+# userID) stay, and onboarding, the trusted dirs and the MCP servers are account 1's (a dir with no .claude.json gets no user-scope
+# MCP servers). An id the core would refuse is refused here too.
+# A failure in one account's files (a half-written .claude.json, a failed copy, a symlinked dir) never stops the start: that
+# account is logged loudly and left incomplete, which the core reads as unusable (credentialStatus), and account 1 and the other
+# accounts go on. Only a bad table or a static layer that differs from account 1's after a good copy (the chart as a whole) die.
+# .claude.json: its own keys stay, but projects and mcpServers are replaced on every start with account 1's. It is written to a
+# temp file in the account dir (0600) and renamed over, so a kill never loses oauthAccount and a planted symlink is replaced, not
+# written through; a malformed one is moved aside to .claude.json.bad-<epoch> (0600) and rebuilt fresh.
+prepare_account() {
+  local id=$1 A=$HOME/.claude-accounts/$1
+  if [ -L "$A" ]; then echo "harness-start: account $id: $A is a symlink: skipped, left incomplete" >&2; return 1; fi
+  mkdir -p -m 0700 "$A" && chmod 0700 "$A" || { echo "harness-start: account $id: its dir could not be made: left incomplete" >&2; return 1; }
+  rm -rf "$A/agents" && cp -R "$C/agents" "$A/agents" || { echo "harness-start: account $id: its agents could not be copied: left incomplete" >&2; return 1; }
+  rm -f "$A/settings.json" && cp "$C/settings.json" "$A/settings.json" || { echo "harness-start: account $id: its settings.json could not be copied: left incomplete" >&2; return 1; }
+  diff -rq "$C/agents" "$A/agents" >/dev/null && cmp -s "$C/settings.json" "$A/settings.json" || die "account $id: its static layer differs from account 1's"
+  if [ -d "$A/projects" ] && [ ! -L "$A/projects" ]; then echo "harness-start: account $id: its own sessions are replaced by the shared store"; rm -rf "$A/projects" || true; fi
+  { mkdir -p "$C/projects" && ln -sfn "$C/projects" "$A/projects"; } || { echo "harness-start: account $id: its projects link could not be made: left incomplete" >&2; return 1; }
+  node -e '
+const fs = require("fs"), [one, f, id] = process.argv.slice(1), o = JSON.parse(fs.readFileSync(one, "utf8"))
+let c = {}
+const st = fs.lstatSync(f, { throwIfNoEntry: false })
+if (st?.isSymbolicLink()) console.error(`harness-start: account ${id}: its .claude.json was a symlink: replaced, not written through`)
+else if (st) {
+  try { c = JSON.parse(fs.readFileSync(f, "utf8")); if (c === null || typeof c !== "object" || Array.isArray(c)) throw new Error("not an object") }
+  catch { const bad = `${f}.bad-${Math.floor(Date.now() / 1000)}`; fs.renameSync(f, bad); fs.chmodSync(bad, 0o600); c = {}; console.error(`harness-start: account ${id}: its .claude.json was malformed: moved to ${bad}, rebuilt fresh`) }
+}
+c.hasCompletedOnboarding = true
+c.projects = o.projects ?? {}
+c.mcpServers = o.mcpServers ?? {}
+const tmp = `${f}.tmp-${process.pid}`
+fs.writeFileSync(tmp, JSON.stringify(c, null, 2), { mode: 0o600, flag: "wx" })
+fs.renameSync(tmp, f)' "$C/.claude.json" "$A/.claude.json" "$id" || { echo "harness-start: account $id: its .claude.json could not be merged: left incomplete" >&2; rm -f "$A/.claude.json.tmp-"*; return 1; }
+}
+prepare_accounts() {
+  local ids id
+  ids=$(node -e '
+const raw = process.env.HARNESS_PROVIDER_ACCOUNTS || "{}"
+let a
+try { a = JSON.parse(raw)["claude-subscription"] ?? [] } catch { console.error("harness-start: HARNESS_PROVIDER_ACCOUNTS is not JSON"); process.exit(2) }
+if (!Array.isArray(a) || a.length > 4 || !a.every((i) => typeof i === "string" && /^[a-z][a-z0-9]{0,15}$/.test(i)) || new Set(a).size !== a.length) { console.error("harness-start: HARNESS_PROVIDER_ACCOUNTS: claude-subscription must list 1 to 4 distinct ids ^[a-z][a-z0-9]{0,15}$"); process.exit(2) }
+console.log(a.slice(1).join(" "))') || die "HARNESS_PROVIDER_ACCOUNTS is not usable (its reason is above)"
+  [ -n "$ids" ] || return 0
+  if [ -L "$HOME/.claude-accounts" ]; then echo "harness-start: $HOME/.claude-accounts is a symlink: every extra account skipped, left incomplete" >&2; return 0; fi
+  { mkdir -p -m 0700 "$HOME/.claude-accounts" && chmod 0700 "$HOME/.claude-accounts"; } || { echo "harness-start: $HOME/.claude-accounts could not be made: every extra account skipped, left incomplete" >&2; return 0; }
+  for id in $ids; do prepare_account "$id" || true; done
+  return 0
+}
 prepare_runs() {
   local out note=()
   [ "$HARNESS_PHASE" != test ] || note=(--test-note /config/finance-test-note)
@@ -256,6 +308,7 @@ c.mcpServers = Object.fromEntries(want.map((s) => [s, c.mcpServers[s]]))
 c.projects = Object.fromEntries(dirs.map((d) => [d, { hasTrustDialogAccepted: true }]))
 fs.writeFileSync(f, JSON.stringify(c, null, 2))' "$HOME/.claude.json" "$DOCS_BY_CORE" "${dirs[@]}"
   cp "$HOME/.claude.json" "$C/.claude.json"
+  prepare_accounts
 }
 
 # Settings: Naila's (/config/settings.json) plus harness mode's (harness-settings.json: no "ask", since nobody is there to
@@ -281,7 +334,9 @@ fs.writeFileSync(f, JSON.stringify(c, null, 2))' "$HOME/.claude.json" "$DOCS_BY_
 # otherwise (each guard also refuses by itself after 15 s). Workers by plan Task 13: the read,
 # write and docs hooks also take --private-root <VAULT_ROOT>/Private (after --by-origin, after --root, and after --root before
 # --desk/--exclude): every role but a private one in its own folder there is kept out of it, and no search starts at the vault
-# root or above Private. Test
+# root or above Private. Multi-account: the read guard also takes --accounts-root /home/claude/.claude-accounts (right after
+# --by-origin; the image's CLAUDE_STATIC_LAYER requires it): every further Claude account's dir is walled but the run's own
+# session's tool-results. Test
 # phase: no file-tool rule reaches the vault outside /vault/<test folder> (the real finance folder and every other top-level
 # entry denied). Real phase: no file tool reads a VAULT_EXCLUDE folder.
 case "$VAULT_ROOT" in /*) ;; *) die "VAULT_ROOT must be an absolute path, got '$VAULT_ROOT'" ;; esac
@@ -324,7 +379,7 @@ s.hooks.PreToolUse = pre.filter((e) => !/docs|Write|Edit|Read|Glob|Grep|WebFetch
 // workers by plan Task 13: every vault hook takes the private folders of the roles, <VAULT_ROOT>/Private, at a fixed position
 // security review I1, piece 2b: and --core-reads <the core endpoint /core-reads> right after it, on the three hooks that read
 // downloads Part C fix round, I1: every guard hook (read, docs, write, web) gets the 30 s timeout and onFailure "block"
-s.hooks.PreToolUse.push({ matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
+s.hooks.PreToolUse.push({ matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
 s.hooks.PreToolUse.push({ matcher: "mcp__docs__convert", hooks: [{ type: "command", command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private --core-reads ${coreReads}${docsDesk}${docsExclude} || exit 2`, timeout: 30, onFailure: "block" }] })
 s.hooks.PreToolUse.push({ matcher: "^(Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__.*)$", hooks: [{ type: "command", command: `node /config/harness-write-guard.mjs --root ${root}/${workspaces} --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
 s.hooks.PreToolUse.push({ matcher: "WebFetch|WebSearch", hooks: [{ type: "command", command: "node /config/web-guard.mjs --by-worker || exit 2", timeout: 30, onFailure: "block" }] })
@@ -432,8 +487,8 @@ for (const t of ["WebFetch", "WebSearch"]) {
   if (!blocks(c[0])) fail(`${t}\x27s web guard has no 30 s timeout with onFailure block`)
   exact(t, c[0])
 }
-const rguard = `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`
-for (const t of ["Read", "Glob", "Grep"]) { const c = hooked(t); if (c.length !== 1 || c[0] !== rguard) fail(`${t} does not go through the read guard narrowed to the run\x27s origin, kept out of the private folders and asking the core (read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads})`) }
+const rguard = `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private --core-reads ${coreReads} || exit 2`
+for (const t of ["Read", "Glob", "Grep"]) { const c = hooked(t); if (c.length !== 1 || c[0] !== rguard) fail(`${t} does not go through the read guard narrowed to the run\x27s origin, walled from every further Claude account\x27s dir, kept out of the private folders and asking the core (read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private --core-reads ${coreReads})`) }
 // downloads Part C fix round, I1: the read guard and the docs grant block when they fail, as the write and web guards do
 for (const t of ["Read", "Glob", "Grep", "mcp__docs__convert"]) { const c = hooksOf(t); if (!blocks(c[0])) fail(`${t}\x27s guard has no 30 s timeout with onFailure block`); exact(t, c[0]) }
 })().catch((e) => fail(e.message))' "$C/settings.json" "$HARNESS_PHASE" "$VAULT_ROOT" /config/harness-settings.json /naila/packages/harness/dist/capabilities.js /naila/packages/harness/dist/providers/claude-code/compile.js "$SERVICES_JS" "$TEST_FOLDER" "$WORKSPACES" "${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"
@@ -487,7 +542,7 @@ const pr = `${root}/Private`
 for (const [call, want] of [[{ tool_name: "Read", tool_input: { file_path: `${pr}/${lead}/x.md` } }, PRIVATE_REFUSAL],
                             [{ tool_name: "Read", tool_input: { file_path: `${pr}/harness-start-probe/x.md` } }, PRIVATE_REFUSAL],
                             [{ tool_name: "Grep", tool_input: { pattern: "x", path: root } }, PRIVATE_SEARCH_REFUSAL]]) {
-  const r = spawnSync(process.execPath, [guard, "--by-origin", "--private-root", pr], { input: JSON.stringify({ ...call, cwd: "/" }), encoding: "utf8", timeout: 20000,
+  const r = spawnSync(process.execPath, [guard, "--by-origin", "--accounts-root", "/home/claude/.claude-accounts", "--private-root", pr], { input: JSON.stringify({ ...call, cwd: "/" }), encoding: "utf8", timeout: 20000,
     env: { PATH: process.env.PATH, HARNESS_WORKER: lead } })
   let o
   try { o = JSON.parse(r.stdout).hookSpecificOutput } catch {}

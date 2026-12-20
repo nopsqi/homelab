@@ -1,5 +1,5 @@
 image:
-  tag: sha-1c76a60
+  tag: sha-9b3c5ec
 webGatewayImage: ghcr.io/nopsqi/naila-web:sha-486830b
 vault:
   # The Storage Box vault (Remotely Save over WebDAV on the devices, SMB here), since 2026-10-31.
@@ -25,6 +25,7 @@ ops:
 harness:
   enabled: true
   phase: real              # 2026-11-01 on the user's go: the real budget and the whole vault
+  providerAccounts: { claude-subscription: [main, second] }   # call 3: the second login is the failover (naila.nopsqi.dev/harness)
   channels:
     test:
       enabled: true

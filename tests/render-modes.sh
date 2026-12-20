@@ -6179,8 +6179,9 @@ if os.path.isfile(f"{DIST}/providers/accounts.js"):
 else: print("NOTICE: NAILA_WORKTREE has no built dist: parseProviderAccounts was not run on the rendered accounts")
 # prepare_accounts, as rendered
 sh = prod[HC]["data"]["harness-start.sh"].split("\n")
-st = [i for i, l in enumerate(sh) if l == "prepare_accounts() {"]
-en = [j for j in range(st[0], len(sh)) if sh[j] == "}"][:1] if len(st) == 1 else []
+st = [i for i, l in enumerate(sh) if l == "prepare_account() {"]
+pa_ = [i for i, l in enumerate(sh) if l == "prepare_accounts() {"]
+en = [j for j in range(pa_[0], len(sh)) if sh[j] == "}"][:1] if len(st) == 1 and len(pa_) == 1 else []
 tag = "prepare_accounts"
 if len(st) != 1 or not en: bad.append(f"{tag}: harness-start.sh holds {len(st)} prepare_accounts functions, want one")
 elif "  prepare_accounts" not in sh[sh.index("prepare_runs() {"):]: bad.append(f"{tag}: prepare_runs does not call it")
@@ -6225,7 +6226,32 @@ else:
         r = run(d, '{"claude-subscription":["main","Bad"]}')
         if r.returncode != 2: bad.append(f"{tag}: a bad id: exit {r.returncode}, want 2")
         os.remove(f"{C}/settings.json"); r = run(d, accts)
-        if r.returncode == 0: bad.append(f"{tag}: a missing account 1 settings.json passed")
+        if r.returncode != 0 or "left incomplete" not in r.stderr: bad.append(f"{tag}: a missing account 1 settings.json: exit {r.returncode}, {r.stderr.strip()[-160:]!r}, want a loud non-fatal line")
+        open(f"{C}/settings.json", "w").write('{"permissions":{"deny":["Bash"]}}\n')
+        # per-account failures are non-fatal: a malformed .claude.json is moved aside (0600) and rebuilt, the other account and account 1 go on
+        A3 = f"{d}/.claude-accounts/third"; os.makedirs(A3, exist_ok=True)
+        open(f"{A}/.claude.json", "w").write('{"oauthAccount": {"emai')
+        snap = {f: open(f"{C}/{f}", "rb").read() for f in ("settings.json", ".claude.json", "agents/naila.md")}
+        r = run(d, '{"claude-subscription":["main","second","third"]}')
+        bads = [n for n in os.listdir(A) if n.startswith(".claude.json.bad-")]
+        if r.returncode != 0 or len(bads) != 1 or open(f"{A}/{bads[0]}").read() != '{"oauthAccount": {"emai' or stat.S_IMODE(os.stat(f"{A}/{bads[0]}").st_mode) != 0o600 or "malformed" not in r.stderr: bad.append(f"{tag}: a malformed .claude.json: exit {r.returncode}, aside {bads}, {r.stderr.strip()[-200:]!r}")
+        if json.load(open(f"{A}/.claude.json")).get("hasCompletedOnboarding") is not True or not os.path.isfile(f"{A3}/.claude.json"): bad.append(f"{tag}: a malformed .claude.json: the account was not rebuilt, or the third was not prepared")
+        if snap != {f: open(f"{C}/{f}", "rb").read() for f in snap}: bad.append(f"{tag}: account 1's files changed")
+        if [n for n in os.listdir(A) if ".tmp-" in n]: bad.append(f"{tag}: a temp file is left in the account dir")
+        # a symlinked settings.json and .claude.json: nothing is written through the link
+        tgt = f"{d}/victim"; open(tgt, "w").write("keep")
+        for n in ("settings.json", ".claude.json"):
+            os.remove(f"{A}/{n}"); os.symlink(tgt, f"{A}/{n}")
+        r = run(d, accts)
+        if r.returncode != 0 or open(tgt).read() != "keep": bad.append(f"{tag}: a symlinked settings.json or .claude.json: exit {r.returncode}, the target holds {open(tgt).read()!r}")
+        if any(os.path.islink(f"{A}/{n}") for n in ("settings.json", ".claude.json")) or open(f"{A}/settings.json").read() != open(f"{C}/settings.json").read(): bad.append(f"{tag}: the symlinks were not replaced by the real files")
+        # a symlinked account dir is skipped loudly, the next one goes on; a symlinked accounts home skips them all; neither is fatal
+        shutil.rmtree(A3); os.rename(A, f"{d}/moved"); os.symlink(f"{d}/moved", A)
+        r = run(d, '{"claude-subscription":["main","second","third"]}')
+        if r.returncode != 0 or "is a symlink" not in r.stderr or not os.path.isfile(f"{A3}/.claude.json"): bad.append(f"{tag}: a symlinked account dir: exit {r.returncode}, {r.stderr.strip()[-200:]!r}")
+        os.rename(f"{d}/.claude-accounts", f"{d}/real-accounts"); os.symlink(f"{d}/real-accounts", f"{d}/.claude-accounts")
+        r = run(d, accts)
+        if r.returncode != 0 or "is a symlink" not in r.stderr: bad.append(f"{tag}: a symlinked accounts home: exit {r.returncode}, {r.stderr.strip()[-200:]!r}")
     finally: shutil.rmtree(d)
 # the whole render: <git-ref>'s but for this plan's lists and the checksums
 OK_KEYS = {CC: {"read-guard.mjs", "harness-settings.json", "harness-start.sh"}, HC: {"harness-start.sh"}}

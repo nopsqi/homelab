@@ -244,8 +244,39 @@ wcreds=$(node -e 'import(process.argv[1]).then((m) => { if (!Array.isArray(m.WRI
 # account answers (the core's credentialStatus checks exactly these four), and merges .claude.json: its own keys (oauthAccount,
 # userID) stay, and onboarding, the trusted dirs and the MCP servers are account 1's (a dir with no .claude.json gets no user-scope
 # MCP servers). An id the core would refuse is refused here too.
+# A failure in one account's files (a half-written .claude.json, a failed copy, a symlinked dir) never stops the start: that
+# account is logged loudly and left incomplete, which the core reads as unusable (credentialStatus), and account 1 and the other
+# accounts go on. Only a bad table or a static layer that differs from account 1's after a good copy (the chart as a whole) die.
+# .claude.json: its own keys stay, but projects and mcpServers are replaced on every start with account 1's. It is written to a
+# temp file in the account dir (0600) and renamed over, so a kill never loses oauthAccount and a planted symlink is replaced, not
+# written through; a malformed one is moved aside to .claude.json.bad-<epoch> (0600) and rebuilt fresh.
+prepare_account() {
+  local id=$1 A=$HOME/.claude-accounts/$1
+  if [ -L "$A" ]; then echo "harness-start: account $id: $A is a symlink: skipped, left incomplete" >&2; return 1; fi
+  mkdir -p -m 0700 "$A" && chmod 0700 "$A" || { echo "harness-start: account $id: its dir could not be made: left incomplete" >&2; return 1; }
+  rm -rf "$A/agents" && cp -R "$C/agents" "$A/agents" || { echo "harness-start: account $id: its agents could not be copied: left incomplete" >&2; return 1; }
+  rm -f "$A/settings.json" && cp "$C/settings.json" "$A/settings.json" || { echo "harness-start: account $id: its settings.json could not be copied: left incomplete" >&2; return 1; }
+  diff -rq "$C/agents" "$A/agents" >/dev/null && cmp -s "$C/settings.json" "$A/settings.json" || die "account $id: its static layer differs from account 1's"
+  if [ -d "$A/projects" ] && [ ! -L "$A/projects" ]; then echo "harness-start: account $id: its own sessions are replaced by the shared store"; rm -rf "$A/projects" || true; fi
+  { mkdir -p "$C/projects" && ln -sfn "$C/projects" "$A/projects"; } || { echo "harness-start: account $id: its projects link could not be made: left incomplete" >&2; return 1; }
+  node -e '
+const fs = require("fs"), [one, f, id] = process.argv.slice(1), o = JSON.parse(fs.readFileSync(one, "utf8"))
+let c = {}
+const st = fs.lstatSync(f, { throwIfNoEntry: false })
+if (st?.isSymbolicLink()) console.error(`harness-start: account ${id}: its .claude.json was a symlink: replaced, not written through`)
+else if (st) {
+  try { c = JSON.parse(fs.readFileSync(f, "utf8")); if (c === null || typeof c !== "object" || Array.isArray(c)) throw new Error("not an object") }
+  catch { const bad = `${f}.bad-${Math.floor(Date.now() / 1000)}`; fs.renameSync(f, bad); fs.chmodSync(bad, 0o600); c = {}; console.error(`harness-start: account ${id}: its .claude.json was malformed: moved to ${bad}, rebuilt fresh`) }
+}
+c.hasCompletedOnboarding = true
+c.projects = o.projects ?? {}
+c.mcpServers = o.mcpServers ?? {}
+const tmp = `${f}.tmp-${process.pid}`
+fs.writeFileSync(tmp, JSON.stringify(c, null, 2), { mode: 0o600, flag: "wx" })
+fs.renameSync(tmp, f)' "$C/.claude.json" "$A/.claude.json" "$id" || { echo "harness-start: account $id: its .claude.json could not be merged: left incomplete" >&2; rm -f "$A/.claude.json.tmp-"*; return 1; }
+}
 prepare_accounts() {
-  local ids id A
+  local ids id
   ids=$(node -e '
 const raw = process.env.HARNESS_PROVIDER_ACCOUNTS || "{}"
 let a
@@ -253,29 +284,10 @@ try { a = JSON.parse(raw)["claude-subscription"] ?? [] } catch { console.error("
 if (!Array.isArray(a) || a.length > 4 || !a.every((i) => typeof i === "string" && /^[a-z][a-z0-9]{0,15}$/.test(i)) || new Set(a).size !== a.length) { console.error("harness-start: HARNESS_PROVIDER_ACCOUNTS: claude-subscription must list 1 to 4 distinct ids ^[a-z][a-z0-9]{0,15}$"); process.exit(2) }
 console.log(a.slice(1).join(" "))') || die "HARNESS_PROVIDER_ACCOUNTS is not usable (its reason is above)"
   [ -n "$ids" ] || return 0
-  mkdir -p -m 0700 "$HOME/.claude-accounts"
-  chmod 0700 "$HOME/.claude-accounts"
-  for id in $ids; do
-    A=$HOME/.claude-accounts/$id
-    mkdir -p -m 0700 "$A"
-    chmod 0700 "$A"
-    rm -rf "$A/agents"
-    cp -R "$C/agents" "$A/agents"
-    cp "$C/settings.json" "$A/settings.json"
-    diff -rq "$C/agents" "$A/agents" >/dev/null && cmp -s "$C/settings.json" "$A/settings.json" || die "account $id: its static layer differs from account 1's"
-    if [ -d "$A/projects" ] && [ ! -L "$A/projects" ]; then echo "harness-start: account $id: its own sessions are replaced by the shared store"; rm -rf "$A/projects"; fi
-    mkdir -p "$C/projects"
-    ln -sfn "$C/projects" "$A/projects"
-    node -e '
-const fs = require("fs"), [one, f] = process.argv.slice(1), o = JSON.parse(fs.readFileSync(one, "utf8"))
-let c = {}
-try { c = JSON.parse(fs.readFileSync(f, "utf8")) } catch (e) { if (e.code !== "ENOENT") { console.error(`harness-start: ${f} is not JSON`); process.exit(2) } }
-c.hasCompletedOnboarding = true
-c.projects = o.projects ?? {}
-c.mcpServers = o.mcpServers ?? {}
-fs.writeFileSync(f, JSON.stringify(c, null, 2), { mode: 0o600 })' "$C/.claude.json" "$A/.claude.json" || die "account $id: its .claude.json could not be merged"
-    chmod 0600 "$A/.claude.json"
-  done
+  if [ -L "$HOME/.claude-accounts" ]; then echo "harness-start: $HOME/.claude-accounts is a symlink: every extra account skipped, left incomplete" >&2; return 0; fi
+  { mkdir -p -m 0700 "$HOME/.claude-accounts" && chmod 0700 "$HOME/.claude-accounts"; } || { echo "harness-start: $HOME/.claude-accounts could not be made: every extra account skipped, left incomplete" >&2; return 0; }
+  for id in $ids; do prepare_account "$id" || true; done
+  return 0
 }
 prepare_runs() {
   local out note=()

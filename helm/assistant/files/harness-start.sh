@@ -237,6 +237,46 @@ printf '%s' "$usage" | grep -qF -- '[--db ' || die "prepare.js predates workers 
 # No agent file holds a write credential: every one the image declares (WRITE_CREDENTIALS), enabled or not, whose value is in
 # the env (only the core keeps them).
 wcreds=$(node -e 'import(process.argv[1]).then((m) => { if (!Array.isArray(m.WRITE_CREDENTIALS) || !m.WRITE_CREDENTIALS.every((n) => typeof n === "string" && /^[A-Z][A-Z0-9_]*$/.test(n))) process.exit(2); console.log(m.WRITE_CREDENTIALS.join(" ")) }, (e) => { console.error(String(e?.message ?? e)); process.exit(2) })' "$SERVICES_JS") || die "could not read WRITE_CREDENTIALS from $SERVICES_JS"
+# Multi-account: each further claude-subscription account (HARNESS_PROVIDER_ACCOUNTS, the ids after the first, which is ~/.claude
+# itself) has its own config dir ~/.claude-accounts/<id> (0700, this uid), where its login (.credentials.json, written by the login
+# page, never here) and its own .claude.json state live. Every start copies account 1's static layer into it (agents/ replaced,
+# settings.json; both compared byte for byte), links its projects to account 1's session store, so a session resumes on whichever
+# account answers (the core's credentialStatus checks exactly these four), and merges .claude.json: its own keys (oauthAccount,
+# userID) stay, and onboarding, the trusted dirs and the MCP servers are account 1's (a dir with no .claude.json gets no user-scope
+# MCP servers). An id the core would refuse is refused here too.
+prepare_accounts() {
+  local ids id A
+  ids=$(node -e '
+const raw = process.env.HARNESS_PROVIDER_ACCOUNTS || "{}"
+let a
+try { a = JSON.parse(raw)["claude-subscription"] ?? [] } catch { console.error("harness-start: HARNESS_PROVIDER_ACCOUNTS is not JSON"); process.exit(2) }
+if (!Array.isArray(a) || a.length > 4 || !a.every((i) => typeof i === "string" && /^[a-z][a-z0-9]{0,15}$/.test(i)) || new Set(a).size !== a.length) { console.error("harness-start: HARNESS_PROVIDER_ACCOUNTS: claude-subscription must list 1 to 4 distinct ids ^[a-z][a-z0-9]{0,15}$"); process.exit(2) }
+console.log(a.slice(1).join(" "))') || die "HARNESS_PROVIDER_ACCOUNTS is not usable (its reason is above)"
+  [ -n "$ids" ] || return 0
+  mkdir -p -m 0700 "$HOME/.claude-accounts"
+  chmod 0700 "$HOME/.claude-accounts"
+  for id in $ids; do
+    A=$HOME/.claude-accounts/$id
+    mkdir -p -m 0700 "$A"
+    chmod 0700 "$A"
+    rm -rf "$A/agents"
+    cp -R "$C/agents" "$A/agents"
+    cp "$C/settings.json" "$A/settings.json"
+    diff -rq "$C/agents" "$A/agents" >/dev/null && cmp -s "$C/settings.json" "$A/settings.json" || die "account $id: its static layer differs from account 1's"
+    if [ -d "$A/projects" ] && [ ! -L "$A/projects" ]; then echo "harness-start: account $id: its own sessions are replaced by the shared store"; rm -rf "$A/projects"; fi
+    mkdir -p "$C/projects"
+    ln -sfn "$C/projects" "$A/projects"
+    node -e '
+const fs = require("fs"), [one, f] = process.argv.slice(1), o = JSON.parse(fs.readFileSync(one, "utf8"))
+let c = {}
+try { c = JSON.parse(fs.readFileSync(f, "utf8")) } catch (e) { if (e.code !== "ENOENT") { console.error(`harness-start: ${f} is not JSON`); process.exit(2) } }
+c.hasCompletedOnboarding = true
+c.projects = o.projects ?? {}
+c.mcpServers = o.mcpServers ?? {}
+fs.writeFileSync(f, JSON.stringify(c, null, 2), { mode: 0o600 })' "$C/.claude.json" "$A/.claude.json" || die "account $id: its .claude.json could not be merged"
+    chmod 0600 "$A/.claude.json"
+  done
+}
 prepare_runs() {
   local out note=()
   [ "$HARNESS_PHASE" != test ] || note=(--test-note /config/finance-test-note)
@@ -256,6 +296,7 @@ c.mcpServers = Object.fromEntries(want.map((s) => [s, c.mcpServers[s]]))
 c.projects = Object.fromEntries(dirs.map((d) => [d, { hasTrustDialogAccepted: true }]))
 fs.writeFileSync(f, JSON.stringify(c, null, 2))' "$HOME/.claude.json" "$DOCS_BY_CORE" "${dirs[@]}"
   cp "$HOME/.claude.json" "$C/.claude.json"
+  prepare_accounts
 }
 
 # Settings: Naila's (/config/settings.json) plus harness mode's (harness-settings.json: no "ask", since nobody is there to

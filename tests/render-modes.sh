@@ -198,7 +198,7 @@ export FLOOR_DENY='["Bash","NotebookEdit","Agent","Task","Workflow","TaskStop","
 # then --core-reads http://127.0.0.1:<port>/core-reads since downloads Part C piece 2b; the read and docs hooks' 30 s timeout and
 # onFailure block since its fix round, I1): the denies and the guard hooks (matcher, command regex source, pins) harness-start's
 # settings check takes from the image. With NAILA_WORKTREE the built dist export must equal it. A change there changes this.
-export CLAUDE_STATIC_LAYER='{"deny":["Read(//run/docs-token/**)","Edit(//run/docs-token/**)","Write(//run/docs-token/**)","Read(//run/docs-sock/**)","Edit(//run/docs-sock/**)","Write(//run/docs-sock/**)","Read(//run/files-token/**)","Edit(//run/files-token/**)","Write(//run/files-token/**)","Read(//run/files-sock/**)","Edit(//run/files-sock/**)","Write(//run/files-sock/**)","Read(//run/provider-keys/**)","Edit(//run/provider-keys/**)","Write(//run/provider-keys/**)"],"hooks":[{"matcher":"Read|Glob|Grep","command":"^node \\/config\\/read-guard\\.mjs --by-origin --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$","timeout":30,"onFailure":"block"},{"matcher":"Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__write_note|mcp__finance-notes__edit_note","command":"harness-write-guard\\.mjs --root \\S+\\/Workspace --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$","timeout":30,"onFailure":"block"},{"matcher":"mcp__docs__convert","command":"docs-grant\\.mjs --by-caps --uploads \\S+ --root \\S+ --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads( |$)","timeout":30,"onFailure":"block"},{"matcher":"WebFetch|WebSearch","command":"^node \\/config\\/web-guard\\.mjs --by-worker \\|\\| exit 2$","timeout":30,"onFailure":"block"}]}'
+export CLAUDE_STATIC_LAYER='{"deny":["Read(//run/docs-token/**)","Edit(//run/docs-token/**)","Write(//run/docs-token/**)","Read(//run/docs-sock/**)","Edit(//run/docs-sock/**)","Write(//run/docs-sock/**)","Read(//run/files-token/**)","Edit(//run/files-token/**)","Write(//run/files-token/**)","Read(//run/files-sock/**)","Edit(//run/files-sock/**)","Write(//run/files-sock/**)","Read(//run/provider-keys/**)","Edit(//run/provider-keys/**)","Write(//run/provider-keys/**)"],"hooks":[{"matcher":"Read|Glob|Grep","command":"^node \\/config\\/read-guard\\.mjs --by-origin --accounts-root \\/home\\/claude\\/\\.claude-accounts --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$","timeout":30,"onFailure":"block"},{"matcher":"Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__write_note|mcp__finance-notes__edit_note","command":"harness-write-guard\\.mjs --root \\S+\\/Workspace --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads \\|\\| exit 2$","timeout":30,"onFailure":"block"},{"matcher":"mcp__docs__convert","command":"docs-grant\\.mjs --by-caps --uploads \\S+ --root \\S+ --private-root \\/\\S+\\/Private --core-reads http:\\/\\/127\\.0\\.0\\.1:\\d+\\/core-reads( |$)","timeout":30,"onFailure":"block"},{"matcher":"WebFetch|WebSearch","command":"^node \\/config\\/web-guard\\.mjs --by-worker \\|\\| exit 2$","timeout":30,"onFailure":"block"}]}'
 # The core tools every run has, verbatim from naila packages/harness/src/capabilities.ts CORE_ALWAYS_TOOLS (up to 8346393;
 # capability-ids.ts since, re-exported; plan 7b Tasks 13-14, naila 3ee73ee: standing_save, standing_remove and history_search):
 # harness-start's settings check requires harness-settings.json's allow to be exactly these plus propose_plan and ask_worker
@@ -980,7 +980,7 @@ Gl = lambda path, pat: {"tool_name": "Glob", "tool_input": {"path": path, "patte
 Gr = lambda path: {"tool_name": "Grep", "tool_input": {"path": path, "pattern": "x"}}
 Ga = lambda pat: {"tool_name": "Glob", "tool_input": {"pattern": pat}}   # an absolute pattern, no path
 S = {"session_id": "s", "transcript_path": f"{cl}/projects/p/s.jsonl"}   # Claude Code's hook input: the run's session
-BO = ["--by-origin", "--private-root", "/vault/Private", *CR]   # workers by plan Task 13: with the private root, as harness-start renders it; piece 2b: then the core
+BO = ["--by-origin", "--accounts-root", "/home/claude/.claude-accounts", "--private-root", "/vault/Private", *CR]   # workers by plan Task 13: with the private root, as harness-start renders it; piece 2b: then the core
 for what, ev, o_, want_ in (
     ("a discord-origin run, its own upload", Rd(f"{cl}/uploads/discord/id1/u.pdf"), "discord", "none"),
     ("a test-origin run, a Discord upload", Rd(f"{cl}/uploads/discord/id1/u.pdf"), "test", "deny"),
@@ -1262,7 +1262,7 @@ for ph, r in (("test", test), ("real", real)):
     if not re.fullmatch(r"[0-9]+", CTP_ or ""): bad.append(f"piece 2b: {tag}: the harness container's CORE_TOOLS_PORT is {CTP_!r}, want a port")
     CR_ = f"http://127.0.0.1:{CTP_}/core-reads"
     for tool in ("Read", "Glob", "Grep"):   # Ruling 16: the runs read only their own origin channel's uploads
-        if hooked(tool) != [f"node /config/read-guard.mjs --by-origin --private-root {PRIV_} --core-reads {CR_} || exit 2"]: bad.append(f"Ruling 16: {tag}: the {tool} hooks are {hooked(tool)}, want the read guard with --by-origin --private-root {PRIV_} --core-reads {CR_}")
+        if hooked(tool) != [f"node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root {PRIV_} --core-reads {CR_} || exit 2"]: bad.append(f"Ruling 16: {tag}: the {tool} hooks are {hooked(tool)}, want the read guard with --by-origin --accounts-root /home/claude/.claude-accounts --private-root {PRIV_} --core-reads {CR_}")
     wroot = f"{val(ctr(r, 'harness'), 'VAULT_ROOT')}/Naila/Workspace"
     for tool in ("Write", "Edit", "NotebookEdit"):   # P18: the root on the command line
         if hooked(tool) != [f"node /config/harness-write-guard.mjs --root {wroot} --private-root {PRIV_} --core-reads {CR_} || exit 2"]: bad.append(f"P18: {tag}: the {tool} hooks are {hooked(tool)}, want the write guard with --root {wroot} --private-root {PRIV_} --core-reads {CR_}")
@@ -1282,7 +1282,7 @@ for ph, r in (("test", test), ("real", real)):
         for c_ in hooked(tool):
             tk = c_.split(" ")
             at_p = [k for k, x in enumerate(tk) if x == "--private-root"]
-            want_at = tk.index(before) + (1 if before == "--by-origin" else 2) if before in tk else -1
+            want_at = tk.index(before) + (3 if before == "--by-origin" else 2) if before in tk else -1
             if at_p != [want_at] or tk[want_at + 1] != PRIV_: bad.append(f"{tag_p}: the {tool} hook is {c_!r}, want --private-root {PRIV_} once, right after {before}{'' if before == '--by-origin' else ' <dir>'}")
     for c_ in (h["command"] for e in pre for h in e["hooks"]):
         if "--private-root" in c_ and not re.search(r"/(read-guard|harness-write-guard|docs-grant)\.mjs ", c_): bad.append(f"{tag_p}: {c_!r} carries --private-root, but it is no vault hook")
@@ -1368,7 +1368,7 @@ for ph, r in (("test", test), ("real", real)):
                      # workers by plan Task 13: every vault hook carries --private-root <VAULT_ROOT>/Private in its fixed position
                      ("the read guard without --private-root", lambda x: [h.__setitem__("command", re.sub(r" --private-root \S+", "", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "read-guard" in h["command"]]),
                      ("the read guard with --private-root elsewhere", lambda x: [h.__setitem__("command", re.sub(r" --private-root (\S+)", r" --private-root \1/x", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "read-guard" in h["command"]]),
-                     ("the read guard with --private-root before --by-origin", lambda x: [h.__setitem__("command", re.sub(r"--by-origin --private-root (\S+)", r"--private-root \1 --by-origin", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "read-guard" in h["command"]]),
+                     ("the read guard with --private-root before --by-origin", lambda x: [h.__setitem__("command", re.sub(r"--by-origin (--accounts-root \S+ )--private-root (\S+)", r"--private-root \2 --by-origin \1", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "read-guard" in h["command"]]),
                      ("the write guard without --private-root", lambda x: [h.__setitem__("command", re.sub(r" --private-root \S+", "", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "write-guard" in h["command"]]),
                      ("the write guard with a relative --private-root", lambda x: [h.__setitem__("command", re.sub(r" --private-root /(\S+)", r" --private-root \1", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "write-guard" in h["command"]]),
                      ("the docs hook without --private-root", lambda x: [h.__setitem__("command", re.sub(r" --private-root \S+", "", h["command"])) for e in x["hooks"]["PreToolUse"] for h in e["hooks"] if "docs-grant" in h["command"]]),
@@ -1703,7 +1703,7 @@ else:
     # the stand-in node: prepare.js records its arguments; the .claude.json writer (node -e) does nothing
     open(f"{d}/bin/node", "w").write('#!/bin/sh\n[ "$1" = -e ] && exit 0\nprintf "%s\\n" "$*" > "$ARGS"\ncase "$FAKE" in ok) printf "%s\\n" /h/work/naila /h/work/_summary /h/work/ops-oncall ;; fail) echo "prepare: refused" >&2; exit 2 ;; esac\n')
     os.chmod(f"{d}/bin/node", 0o755)
-    snippet = "\n".join(sl[fn[0]:fe[0] + 1]) + "\nprepare_runs"
+    snippet = "prepare_accounts() { :; }   # multi-account Task 9: its own section runs it\n" + "\n".join(sl[fn[0]:fe[0] + 1]) + "\nprepare_runs"
     for fake, rc_, out_ in (("ok", 0, "/h/work/naila\n/h/work/_summary\n/h/work/ops-oncall\n"), ("fail", 2, ""), ("empty", 2, "")):
         p = subprocess.run(["bash", "-c", f'set -eu; die() {{ echo "harness-start: $*" >&2; exit 2; }}; C={d}/c; HOME={d}/home; HARNESS_HOME=/h; HARNESS_PHASE=real; W=/h/work; PREPARE=/p.js; wcreds=; DOCS_BY_CORE=1\n' + snippet + '\nprintf "%s\\n" "${dirs[@]}"'],
                            env={"PATH": f"{d}/bin:/usr/bin:/bin", "FAKE": fake, "ARGS": f"{d}/args"}, capture_output=True, text=True)
@@ -3462,11 +3462,22 @@ for ph, now_, then_ in (("test", test, srt), ("real", real, srr)):
     if len(at_) != 1 or not desk_: bad.append(f"{tag}: the ref's settings have {len(at_)} docs-sock Write denies, or the render no HARNESS_DESK_ROOT ({ph} phase)"); continue
     ind_ = at_[0][:len(at_[0]) - len(at_[0].lstrip())]
     t_ = t_.replace(at_[0], at_[0] + "".join(f'{ind_}"{x}(//run/{f_}/**)",\n' for f_ in ("files-token", "files-sock") for x in ("Read", "Edit", "Write")))
+    # multi-account Task 8: and the static deny's account lines, each tool's five after its .claude/projects line and the accounts home's Edit and Write after
+    # Write(//home/claude/.claude/**) (the floor's, naila Task 7)
+    AH_ = "//home/claude/.claude-accounts"
+    for x_ in ("Read", "Edit", "Write"):
+        k_ = f'      "{x_}(//home/claude/.claude/projects/**/*.jsonl)",\n'
+        if t_.count(k_) < 1: bad.append(f"{tag}: the ref's settings have no {x_} projects deny ({ph} phase)"); continue
+        i_ = t_.rindex(k_) + len(k_)   # the harness file's line is the last (the RC settings carry the same deny first)
+        t_ = t_[:i_] + "".join(f'      "{x_}({AH_}/*/{f_})",\n' for f_ in (".credentials.json", "agents/**", "settings.json", ".claude.json", "projects/**/*.jsonl")) + t_[i_:]
+    k_ = '      "Write(//home/claude/.claude/**)",\n'
+    if t_.count(k_) != 1: bad.append(f"{tag}: the ref's settings have {t_.count(k_)} Write(.claude/**) denies ({ph} phase)")
+    else: t_ = t_.replace(k_, k_ + f'      "Edit({AH_}/**)",\n      "Write({AH_}/**)",\n')
     # workers by plan Task 13: and every vault hook's --private-root <VAULT_ROOT>/Private, at its fixed position
     pr_ = f"{val(now_, 'VAULT_ROOT')}/Private"
     pr_ = f"{pr_} --core-reads http://127.0.0.1:{val(now_, 'CORE_TOOLS_PORT')}/core-reads"   # piece 2b: the core, right after it
     t_, n_ = re.subn(r"(docs-grant\.mjs --by-caps --uploads \S+ --root \S+)( --exclude \S+)? \|\| exit 2", lambda m_: f"{m_.group(1)} --private-root {pr_} --desk {desk_}{m_.group(2) or ''} || exit 2", t_)
-    t_, nr_ = re.subn(r"read-guard\.mjs --by-origin \|\| exit 2", f"read-guard.mjs --by-origin --private-root {pr_} || exit 2", t_)
+    t_, nr_ = re.subn(r"read-guard\.mjs --by-origin \|\| exit 2", f"read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root {pr_} || exit 2", t_)
     t_, nw_ = re.subn(r"(harness-write-guard\.mjs --root \S+) \|\| exit 2", lambda m_: f"{m_.group(1)} --private-root {pr_} || exit 2", t_)
     if nr_ != 1 or nw_ != 1: bad.append(f"{tag}: the ref's settings have {nr_} read guards and {nw_} write guards ({ph} phase)")
     # downloads Part C fix round, I1: and the read and docs hook objects' 30 s timeout and onFailure block, right after the command
@@ -5022,13 +5033,13 @@ def undo_files(r, now):
 # it wrote, as often as it wrote it, back to what it replaced; its read-guard check block as a whole
 PRIVATE_START = [
     ('// workers by plan Task 13: every vault hook takes the private folders of the roles, <VAULT_ROOT>/Private, at a fixed position\n', '', 1),
-    ('command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private || exit 2` }', 'command: "node /config/read-guard.mjs --by-origin || exit 2" }', 1),
+    ('command: `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private || exit 2` }', 'command: "node /config/read-guard.mjs --by-origin || exit 2" }', 1),
     ('--root ${root} --private-root ${root}/Private${docsDesk}', '--root ${root}${docsDesk}', 1),
     ('${root}/${workspaces} --private-root ${root}/Private || exit 2`', '${root}/${workspaces} || exit 2`', 2),
     ('--root ${esc(root)} --private-root ${esc(root)}/Private( --desk', '--root ${esc(root)}( --desk', 1),
     ('(docs-grant.mjs --by-caps --root VAULT_ROOT --private-root VAULT_ROOT/Private)', '(docs-grant.mjs --by-caps --root VAULT_ROOT)', 1),
-    ('const rguard = `node /config/read-guard.mjs --by-origin --private-root ${root}/Private || exit 2`', 'const rguard = "node /config/read-guard.mjs --by-origin || exit 2"', 1),
-    ('origin and kept out of the private folders (read-guard.mjs --by-origin --private-root ${root}/Private)`)', 'origin (read-guard.mjs --by-origin)`)', 1),
+    ('const rguard = `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private || exit 2`', 'const rguard = "node /config/read-guard.mjs --by-origin || exit 2"', 1),
+    ('origin and kept out of the private folders (read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private)`)', 'origin (read-guard.mjs --by-origin)`)', 1),
     ('[guard, "--root", `${root}/${workspaces}`, "--private-root", `${root}/Private`]', '[guard, "--root", `${root}/${workspaces}`]', 1),
     ('claude mcp remove vault --scope user >/dev/null 2>&1 || true\nclaude mcp remove docs', 'claude mcp remove vault --scope user >/dev/null 2>&1 || true\nvault_env=(-e VAULT_ROOT="$VAULT_ROOT" -e TZ="$TZ")\n[ -z "${VAULT_EXCLUDE:-}" ] || vault_env+=(-e VAULT_EXCLUDE="$VAULT_EXCLUDE")   # real phase: the test folder stays out\nvault_env+=(-e VAULT_WORKERS_WRITE=0)   # the runs never get workers_write (the floor denies it too); checked supported above\n[ -z "$SETUP_VAULT_PATHS" ] || vault_env+=(-e VAULT_PATHS="$SETUP_VAULT_PATHS")   # the profile\'s paths, when not production\'s\nclaude mcp add vault --scope user "${vault_env[@]}" -- node "$VAULT_SERVER" >/dev/null\nclaude mcp remove docs', 1),
     ('const want = byCore === "1" ? [] : ["docs"]', 'const want = byCore === "1" ? ["vault"] : ["vault", "docs"]', 1),
@@ -5697,13 +5708,13 @@ for label, r in (("prod", prod), ("test phase", test)):
 # it wrote, as often as it wrote it, back to what it replaced; its read-guard check block as a whole
 PRIVATE_START = [
     ('// workers by plan Task 13: every vault hook takes the private folders of the roles, <VAULT_ROOT>/Private, at a fixed position\n', '', 1),
-    ('command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private || exit 2` }', 'command: "node /config/read-guard.mjs --by-origin || exit 2" }', 1),
+    ('command: `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private || exit 2` }', 'command: "node /config/read-guard.mjs --by-origin || exit 2" }', 1),
     ('--root ${root} --private-root ${root}/Private${docsDesk}', '--root ${root}${docsDesk}', 1),
     ('${root}/${workspaces} --private-root ${root}/Private || exit 2`', '${root}/${workspaces} || exit 2`', 2),
     ('--root ${esc(root)} --private-root ${esc(root)}/Private( --desk', '--root ${esc(root)}( --desk', 1),
     ('(docs-grant.mjs --by-caps --root VAULT_ROOT --private-root VAULT_ROOT/Private)', '(docs-grant.mjs --by-caps --root VAULT_ROOT)', 1),
-    ('const rguard = `node /config/read-guard.mjs --by-origin --private-root ${root}/Private || exit 2`', 'const rguard = "node /config/read-guard.mjs --by-origin || exit 2"', 1),
-    ('origin and kept out of the private folders (read-guard.mjs --by-origin --private-root ${root}/Private)`)', 'origin (read-guard.mjs --by-origin)`)', 1),
+    ('const rguard = `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private || exit 2`', 'const rguard = "node /config/read-guard.mjs --by-origin || exit 2"', 1),
+    ('origin and kept out of the private folders (read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private)`)', 'origin (read-guard.mjs --by-origin)`)', 1),
     ('[guard, "--root", `${root}/${workspaces}`, "--private-root", `${root}/Private`]', '[guard, "--root", `${root}/${workspaces}`]', 1),
     ('claude mcp remove vault --scope user >/dev/null 2>&1 || true\nclaude mcp remove docs', 'claude mcp remove vault --scope user >/dev/null 2>&1 || true\nvault_env=(-e VAULT_ROOT="$VAULT_ROOT" -e TZ="$TZ")\n[ -z "${VAULT_EXCLUDE:-}" ] || vault_env+=(-e VAULT_EXCLUDE="$VAULT_EXCLUDE")   # real phase: the test folder stays out\nvault_env+=(-e VAULT_WORKERS_WRITE=0)   # the runs never get workers_write (the floor denies it too); checked supported above\n[ -z "$SETUP_VAULT_PATHS" ] || vault_env+=(-e VAULT_PATHS="$SETUP_VAULT_PATHS")   # the profile\'s paths, when not production\'s\nclaude mcp add vault --scope user "${vault_env[@]}" -- node "$VAULT_SERVER" >/dev/null\nclaude mcp remove docs', 1),
     ('const want = byCore === "1" ? [] : ["docs"]', 'const want = byCore === "1" ? ["vault"] : ["vault", "docs"]', 1),
@@ -5993,7 +6004,7 @@ else:
             os.chmod(f"{d}/bin/node", 0o755)
             pre = (f'set -eu\ndie() {{ echo "harness-start: $*" >&2; exit 2; }}\nC={d}/c; HOME={d}/home; HARNESS_HOME=/h; HARNESS_PHASE={phase}; W=/h/work\n'
                    'PREPARE=/p.js; MAIN=/m.js; wcreds=; DOCS_BY_CORE=1\n')
-            script = pre + body + "\n" + "\n".join(TAIL) + "\n"
+            script = pre + "prepare_accounts() { :; }   # multi-account Task 9: its own section runs it\n" + body + "\n" + "\n".join(TAIL) + "\n"
             env = {"PATH": f"{d}/bin:/usr/bin:/bin"}
             if term:
                 p_ = subprocess.Popen(["bash", "-c", script], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -6122,4 +6133,123 @@ if bad:
 print("workers by plan: roles spec 6 with restart and texts" + (" (naila's parser reads them)" if HAVE else "") + "; harness-start runs the core as its child, prepares again on 75, ends on any other code and passes SIGTERM on; "
       "prepare.js takes --db and the handbooks; /handbooks is an emptyDir prepare fills from /config/handbooks; naila.md names the proposals and the private pointer; worker.png is there; "
       f"the render is {ref}'s but for those")
+PY
+
+# Multiple accounts Task 9: harness.providerAccounts, the core's env HARNESS_PROVIDER_ACCOUNTS and harness-start's prepare_accounts:
+#  - prod renders HARNESS_PROVIDER_ACCOUNTS={"claude-subscription":["main","second"]} on the harness container, and the default
+#    (no accounts) none; each of an unknown provider, an empty list, an uppercase id, a repeated id, a dashed id and five ids
+#    fails the render saying harness.providerAccounts; naila's built parseProviderAccounts reads the rendered value;
+#  - prepare_accounts, run as rendered (real node, a temp HOME) for account second, whose .claude.json holds an oauthAccount and
+#    whose projects is a real dir: its oauthAccount stays, hasCompletedOnboarding is true, projects and mcpServers are account
+#    1's, agents/ and settings.json are byte-equal, projects is a symlink to account 1's store, the dir is 0700, a login file
+#    stays; a second prepare repeats it; one account alone prepares nothing; a bad id refuses;
+#  - the prod, test-phase and staging renders differ from <git-ref>'s only in this plan's lists (HARNESS_PROVIDER_ACCOUNTS,
+#    harness-start.sh, the read guard and the static settings Task 8 changed) and the checksums.
+python3 - "$ref" "$tmp/prod.yaml" "$tmp/prod-ref.yaml" "$tmp/new.yaml" "$tmp/old-harness.yaml" "$tmp/staging.yaml" "$tmp/staging-ref.yaml" <<'PY'
+import sys, yaml, json, os, re, subprocess, copy, tempfile, shutil, stat
+ref = sys.argv[1]
+def load(p): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(open(p)) if d}
+prod, prod_ref, test, test_ref, staging, staging_ref = (load(p) for p in sys.argv[2:8])
+H, HC, CC = ("Deployment", "assistant-harness"), ("ConfigMap", "assistant-harness"), ("ConfigMap", "assistant-claude")
+def render(*a): return subprocess.run(["helm", "template", "helm/assistant", "-f", "helm/assistant/values.yaml", "-f", "helm/assistant/values.prod.yaml", "--set", "claude.rcLines=true", *a], capture_output=True, text=True)
+def env(r, name):
+    c = next(c for c in r[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "harness")
+    return next((e.get("value") for e in c["env"] if e["name"] == name), None)
+NW = os.environ.get("NAILA_WORKTREE", "")
+DIST = f"{NW}/packages/harness/dist"
+bad = []
+tag = "harness.providerAccounts"
+WANT = '{"claude-subscription":["main","second"]}'
+if env(prod, "HARNESS_PROVIDER_ACCOUNTS") != WANT: bad.append(f"{tag}: prod's HARNESS_PROVIDER_ACCOUNTS is {env(prod, 'HARNESS_PROVIDER_ACCOUNTS')!r}, want {WANT!r}")
+p = render("--set", "harness.phase=test", "--set-json", "harness.providerAccounts={}")
+if p.returncode != 0: bad.append(f"{tag}: the default (no accounts) render failed: {p.stderr.strip()[-200:]!r}")
+elif env({k: v for k, v in yaml.safe_load_all(p.stdout) and {(d['kind'], d['metadata']['name']): d for d in yaml.safe_load_all(p.stdout) if d}.items()}, "HARNESS_PROVIDER_ACCOUNTS") is not None: bad.append(f"{tag}: the default render sets HARNESS_PROVIDER_ACCOUNTS")
+for what, val_ in (("an unknown provider", {"nope": ["a"]}), ("an empty list", {"claude-subscription": []}), ("an uppercase id", {"claude-subscription": ["Main"]}),
+                   ("a repeated id", {"claude-subscription": ["a", "a"]}), ("a dashed id", {"claude-subscription": ["a-b"]}),
+                   ("five ids", {"claude-subscription": ["a", "b", "c", "d", "e"]}), ("a list that is no list", {"claude-subscription": "a"})):
+    p = render("--set-json", "harness.providerAccounts=" + json.dumps(val_))
+    if p.returncode == 0 or "harness.providerAccounts" not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-160:]!r}, want a failed render saying harness.providerAccounts")
+p = render("--set-json", 'harness.providerAccounts={"anthropic-api":["x"],"claude-subscription":["main","second"]}')
+if p.returncode != 0: bad.append(f"{tag}: both providers' accounts failed the render: {p.stderr.strip()[-200:]!r}")
+if os.path.isfile(f"{DIST}/providers/accounts.js"):
+    JS = ("const [dist, raw] = process.argv.slice(1); const a = await import(`${dist}/providers/accounts.js`); const r = await import(`${dist}/providers/roster.js`); "
+          "console.log(JSON.stringify(a.parseProviderAccounts(raw, r.PROVIDERS)))")
+    q = subprocess.run(["node", "--input-type=module", "-e", JS, DIST, WANT], capture_output=True, text=True)
+    if q.returncode != 0 or json.loads(q.stdout or "null") != json.loads(WANT): bad.append(f"{tag}: naila's parseProviderAccounts reads the rendered value as {(q.stdout or q.stderr).strip()[-200:]!r}")
+else: print("NOTICE: NAILA_WORKTREE has no built dist: parseProviderAccounts was not run on the rendered accounts")
+# prepare_accounts, as rendered
+sh = prod[HC]["data"]["harness-start.sh"].split("\n")
+st = [i for i, l in enumerate(sh) if l == "prepare_accounts() {"]
+en = [j for j in range(st[0], len(sh)) if sh[j] == "}"][:1] if len(st) == 1 else []
+tag = "prepare_accounts"
+if len(st) != 1 or not en: bad.append(f"{tag}: harness-start.sh holds {len(st)} prepare_accounts functions, want one")
+elif "  prepare_accounts" not in sh[sh.index("prepare_runs() {"):]: bad.append(f"{tag}: prepare_runs does not call it")
+else:
+    fn = "\n".join(sh[st[0]:en[0] + 1])
+    if sh[sh.index("prepare_runs() {"):].index("  prepare_accounts") > [i for i, l in enumerate(sh[sh.index("prepare_runs() {"):]) if l == "}"][0]: bad.append(f"{tag}: prepare_accounts is not called inside prepare_runs")
+    def run(home, accounts, extra=""):
+        script = f'set -eu\ndie() {{ echo "harness-start: $*" >&2; exit 2; }}\nC=$HOME/.claude\n{fn}\nprepare_accounts\n{extra}'
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={"PATH": os.environ["PATH"], "HOME": home, "HARNESS_PROVIDER_ACCOUNTS": accounts})
+    d = tempfile.mkdtemp()
+    try:
+        C = f"{d}/.claude"; A = f"{d}/.claude-accounts/second"
+        os.makedirs(f"{C}/agents"); os.makedirs(f"{C}/projects/p"); os.makedirs(f"{A}/projects/q")
+        open(f"{C}/agents/naila.md", "w").write("---\nname: naila\n---\nbody\n"); open(f"{C}/settings.json", "w").write('{"permissions":{"deny":["Bash"]}}\n')
+        open(f"{C}/projects/p/s.jsonl", "w").write("{}\n"); open(f"{A}/projects/q/own.jsonl", "w").write("{}\n")
+        os.makedirs(f"{A}/agents"); open(f"{A}/agents/stale.md", "w").write("old\n"); open(f"{A}/.credentials.json", "w").write("{}")   # a placeholder: no secret
+        json.dump({"projects": {"/h/work/naila": {"hasTrustDialogAccepted": True}}, "mcpServers": {"docs": {"type": "http", "url": "http://x/mcp"}}, "userID": "u1"}, open(f"{C}/.claude.json", "w"))
+        json.dump({"oauthAccount": {"emailAddress": "b@example.test"}, "userID": "u2", "projects": {"/old": {}}, "mcpServers": {"gone": {}}}, open(f"{A}/.claude.json", "w"))
+        accts = '{"claude-subscription":["main","second"]}'
+        for round_ in (1, 2):
+            r = run(d, accts)
+            if r.returncode != 0: bad.append(f"{tag}: round {round_} exit {r.returncode}: {r.stderr.strip()[-200:]!r}"); break
+            replaced = "account second: its own sessions are replaced by the shared store" in r.stdout
+            if replaced != (round_ == 1): bad.append(f"{tag}: round {round_}: the replaced-sessions line is {'there' if replaced else 'missing'}")
+            c = json.load(open(f"{A}/.claude.json"))
+            if c.get("oauthAccount") != {"emailAddress": "b@example.test"} or c.get("userID") != "u2": bad.append(f"{tag}: round {round_}: its own oauthAccount or userID changed: {sorted(c)}")
+            if c.get("hasCompletedOnboarding") is not True: bad.append(f"{tag}: round {round_}: hasCompletedOnboarding is not true")
+            o = json.load(open(f"{C}/.claude.json"))
+            if c.get("projects") != o["projects"] or c.get("mcpServers") != o["mcpServers"]: bad.append(f"{tag}: round {round_}: projects or mcpServers are not account 1's")
+            if open(f"{A}/settings.json").read() != open(f"{C}/settings.json").read() or sorted(os.listdir(f"{A}/agents")) != ["naila.md"] or open(f"{A}/agents/naila.md").read() != open(f"{C}/agents/naila.md").read(): bad.append(f"{tag}: round {round_}: agents/ or settings.json is not account 1's byte for byte")
+            if not os.path.islink(f"{A}/projects") or os.path.realpath(f"{A}/projects") != os.path.realpath(f"{C}/projects"): bad.append(f"{tag}: round {round_}: projects is no link to account 1's store")
+            if not os.path.isfile(f"{A}/projects/p/s.jsonl"): bad.append(f"{tag}: round {round_}: the shared store is not readable through the link")
+            if stat.S_IMODE(os.stat(A).st_mode) != 0o700 or stat.S_IMODE(os.stat(f"{d}/.claude-accounts").st_mode) != 0o700: bad.append(f"{tag}: round {round_}: the account dirs are not 0700")
+            if stat.S_IMODE(os.stat(f"{A}/.claude.json").st_mode) != 0o600: bad.append(f"{tag}: round {round_}: its .claude.json is not 0600")
+            if not os.path.isfile(f"{A}/.credentials.json"): bad.append(f"{tag}: round {round_}: its login file is gone")
+        if os.path.exists(f"{C}/projects/q"): bad.append(f"{tag}: its own sessions leaked into the shared store")
+        # a dir with no .claude.json of its own gets the merge too, and account 1 alone prepares nothing
+        shutil.rmtree(f"{d}/.claude-accounts"); r = run(d, '{"claude-subscription":["main"]}')
+        if r.returncode != 0 or os.path.exists(f"{d}/.claude-accounts"): bad.append(f"{tag}: one account alone: exit {r.returncode}, accounts home {'exists' if os.path.exists(f'{d}/.claude-accounts') else 'absent'}")
+        r = run(d, accts)
+        if r.returncode != 0 or json.load(open(f"{A}/.claude.json")).get("mcpServers") != o["mcpServers"]: bad.append(f"{tag}: a new dir: exit {r.returncode}, {r.stderr.strip()[-160:]!r}")
+        r = run(d, '{"claude-subscription":["main","Bad"]}')
+        if r.returncode != 2: bad.append(f"{tag}: a bad id: exit {r.returncode}, want 2")
+        os.remove(f"{C}/settings.json"); r = run(d, accts)
+        if r.returncode == 0: bad.append(f"{tag}: a missing account 1 settings.json passed")
+    finally: shutil.rmtree(d)
+# the whole render: <git-ref>'s but for this plan's lists and the checksums
+OK_KEYS = {CC: {"read-guard.mjs", "harness-settings.json", "harness-start.sh"}, HC: {"harness-start.sh"}}
+def pods_env(r, drop):
+    r = copy.deepcopy(r)
+    for dk in [k for k in r if k[0] == "Deployment"]:
+        t = r[dk]["spec"]["template"]
+        t["metadata"].get("annotations", {}).pop("checksum/config", None)
+        if dk == H:
+            for c in t["spec"]["containers"]: c["env"] = [e for e in c.get("env", []) if e["name"] != drop]
+    return r
+for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
+    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, harness-start.sh, the read guard, the static settings) and the checksums"
+    sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
+    for k in sorted(set(sa) | set(sb)):
+        x, y = sa.get(k), sb.get(k)
+        if x == y: continue
+        if k in OK_KEYS and x is not None and y is not None and x.get("data") is not None:
+            diff = {n for n in set(x["data"]) | set(y["data"]) if x["data"].get(n) != y["data"].get(n)}
+            if diff <= OK_KEYS[k] | ({"harness-settings.json"} if k == CC else set()) and {k2: v2 for k2, v2 in x.items() if k2 != "data"} == {k2: v2 for k2, v2 in y.items() if k2 != "data"}: continue
+            bad.append(f"{tag}: {k[0]}/{k[1]} differs in {sorted(diff - OK_KEYS[k])}"); continue
+        if k[0] == "Deployment" and k[1] in ("assistant-harness", "assistant-claude"): bad.append(f"{tag}: {k[0]}/{k[1]} differs beyond the env and the checksum"); continue
+        bad.append(f"{tag}: {k[0]}/{k[1]} differs{'' if x is not None and y is not None else ' (on one side only)'}")
+if bad:
+    print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
+print("multiple accounts: prod renders HARNESS_PROVIDER_ACCOUNTS main+second, the default none, bad lists fail the render; prepare_accounts copies the static layer, links the shared store and merges .claude.json without touching the login (twice, as rendered); the render is " + ref + "'s but for those")
 PY

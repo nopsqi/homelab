@@ -38,6 +38,8 @@ harness:
   # test: the test budget (assistant-finance-test, finance.testServer) and the vault folder Harness-test only.
   # real: the real budget (assistant-finance) and the whole vault. Switch only on the user's explicit go.
   phase: test
+  # per provider, its accounts in failover order (the first is the provider's own login or key): ids ^[a-z][a-z0-9]{0,15}$, 1 to 4; an API account <id> reads key anthropic-api-<id> from assistant-provider-keys
+  providerAccounts: {}
   # The channels the core talks to, by name (^[a-z][a-z0-9-]{0,31}$; the core's HARNESS_CHANNELS and GATEWAY_SECRETS list
   # every enabled one). At least one must be enabled; anything the core would refuse fails the render. Each has a `kind`
   # (required, pure-core phase 2): owner (the user's own channel) or test (the live checks': its decisions, vault changes and

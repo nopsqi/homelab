@@ -281,7 +281,9 @@ fs.writeFileSync(f, JSON.stringify(c, null, 2))' "$HOME/.claude.json" "$DOCS_BY_
 # otherwise (each guard also refuses by itself after 15 s). Workers by plan Task 13: the read,
 # write and docs hooks also take --private-root <VAULT_ROOT>/Private (after --by-origin, after --root, and after --root before
 # --desk/--exclude): every role but a private one in its own folder there is kept out of it, and no search starts at the vault
-# root or above Private. Test
+# root or above Private. Multi-account: the read guard also takes --accounts-root /home/claude/.claude-accounts (right after
+# --by-origin; the image's CLAUDE_STATIC_LAYER requires it): every further Claude account's dir is walled but the run's own
+# session's tool-results. Test
 # phase: no file-tool rule reaches the vault outside /vault/<test folder> (the real finance folder and every other top-level
 # entry denied). Real phase: no file tool reads a VAULT_EXCLUDE folder.
 case "$VAULT_ROOT" in /*) ;; *) die "VAULT_ROOT must be an absolute path, got '$VAULT_ROOT'" ;; esac
@@ -324,7 +326,7 @@ s.hooks.PreToolUse = pre.filter((e) => !/docs|Write|Edit|Read|Glob|Grep|WebFetch
 // workers by plan Task 13: every vault hook takes the private folders of the roles, <VAULT_ROOT>/Private, at a fixed position
 // security review I1, piece 2b: and --core-reads <the core endpoint /core-reads> right after it, on the three hooks that read
 // downloads Part C fix round, I1: every guard hook (read, docs, write, web) gets the 30 s timeout and onFailure "block"
-s.hooks.PreToolUse.push({ matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
+s.hooks.PreToolUse.push({ matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
 s.hooks.PreToolUse.push({ matcher: "mcp__docs__convert", hooks: [{ type: "command", command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private --core-reads ${coreReads}${docsDesk}${docsExclude} || exit 2`, timeout: 30, onFailure: "block" }] })
 s.hooks.PreToolUse.push({ matcher: "^(Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__.*)$", hooks: [{ type: "command", command: `node /config/harness-write-guard.mjs --root ${root}/${workspaces} --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }] })
 s.hooks.PreToolUse.push({ matcher: "WebFetch|WebSearch", hooks: [{ type: "command", command: "node /config/web-guard.mjs --by-worker || exit 2", timeout: 30, onFailure: "block" }] })
@@ -432,8 +434,8 @@ for (const t of ["WebFetch", "WebSearch"]) {
   if (!blocks(c[0])) fail(`${t}\x27s web guard has no 30 s timeout with onFailure block`)
   exact(t, c[0])
 }
-const rguard = `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`
-for (const t of ["Read", "Glob", "Grep"]) { const c = hooked(t); if (c.length !== 1 || c[0] !== rguard) fail(`${t} does not go through the read guard narrowed to the run\x27s origin, kept out of the private folders and asking the core (read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads})`) }
+const rguard = `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private --core-reads ${coreReads} || exit 2`
+for (const t of ["Read", "Glob", "Grep"]) { const c = hooked(t); if (c.length !== 1 || c[0] !== rguard) fail(`${t} does not go through the read guard narrowed to the run\x27s origin, walled from every further Claude account\x27s dir, kept out of the private folders and asking the core (read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private --core-reads ${coreReads})`) }
 // downloads Part C fix round, I1: the read guard and the docs grant block when they fail, as the write and web guards do
 for (const t of ["Read", "Glob", "Grep", "mcp__docs__convert"]) { const c = hooksOf(t); if (!blocks(c[0])) fail(`${t}\x27s guard has no 30 s timeout with onFailure block`); exact(t, c[0]) }
 })().catch((e) => fail(e.message))' "$C/settings.json" "$HARNESS_PHASE" "$VAULT_ROOT" /config/harness-settings.json /naila/packages/harness/dist/capabilities.js /naila/packages/harness/dist/providers/claude-code/compile.js "$SERVICES_JS" "$TEST_FOLDER" "$WORKSPACES" "${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"
@@ -487,7 +489,7 @@ const pr = `${root}/Private`
 for (const [call, want] of [[{ tool_name: "Read", tool_input: { file_path: `${pr}/${lead}/x.md` } }, PRIVATE_REFUSAL],
                             [{ tool_name: "Read", tool_input: { file_path: `${pr}/harness-start-probe/x.md` } }, PRIVATE_REFUSAL],
                             [{ tool_name: "Grep", tool_input: { pattern: "x", path: root } }, PRIVATE_SEARCH_REFUSAL]]) {
-  const r = spawnSync(process.execPath, [guard, "--by-origin", "--private-root", pr], { input: JSON.stringify({ ...call, cwd: "/" }), encoding: "utf8", timeout: 20000,
+  const r = spawnSync(process.execPath, [guard, "--by-origin", "--accounts-root", "/home/claude/.claude-accounts", "--private-root", pr], { input: JSON.stringify({ ...call, cwd: "/" }), encoding: "utf8", timeout: 20000,
     env: { PATH: process.env.PATH, HARNESS_WORKER: lead } })
   let o
   try { o = JSON.parse(r.stdout).hookSpecificOutput } catch {}

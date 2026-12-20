@@ -49,6 +49,16 @@
 #    with the core's port (floor-model.ts port(), from the built dist), and giving the port's private text word for word;
 #    private files, Part 3: its tree's desk ($D, the policy context's deskRoot, docs-grant.mjs --desk) holds keeper's and
 #    chief's job folders: the docs grant opens a private role's desk to it alone, and it reaches no other role's desk;
+#  - multi-account Task 8: the read guard runs with --accounts-root /home/claude/.claude-accounts right after --by-origin (as
+#    harness-start.sh renders it). naila's cases-accounts.json (Task 7: every further Claude account's dir) runs every hook
+#    case through its hook in cases.json's tree, A16's with its transcript as Claude Code's hook input names the session, each
+#    agreeing with its expectation and with the core's port (decidePath given the session, grantDocs), a walled read giving the
+#    port's ACCOUNTS_REFUSAL word for word. Homelab-only, in a temp home standing in for /home/claude (an account's `projects`
+#    a link to ~/.claude/projects, the shared store): a run on account `second` reads its own session's tool-results by the
+#    account's path and by the store's, asking the core once each, and nothing else under the accounts home (another
+#    account's path to the same file, another session's, the login, a `..` climb, a link out, the folder itself, a wildcard
+#    before the accounts home ends, a search above it); and with no, an empty, a relative or a dotted --accounts-root every call
+#    is denied, an ordinary vault read included;
 #  - security review I1, piece 2b: the read, write and docs hooks run with --core-reads <a stub core> right after
 #    --private-root (the stub, core-stub.mjs below, answers by the run token it is sent; every case runs with one it allows),
 #    and each case that a hook lets through must have asked it exactly once, POST /core-reads as JSON with no bearer, body
@@ -221,7 +231,9 @@ if (typeof LEAD !== 'string') { bad('the role fixtures have no lead'); process.e
 const start = readFileSync(join(FILES, 'harness-start.sh'), 'utf8'), claudeYaml = readFileSync(join(repo, 'helm/assistant/templates/claude.yaml'), 'utf8')
 const WRITE_MATCHER = '^(Write|Edit|MultiEdit|NotebookEdit|mcp__vault__write_inbox|mcp__vault__append_daily|mcp__vault__workers_write|mcp__finance-notes__.*)$'
 for (const [file, text, s] of [
-  ['harness-start.sh', start, 'matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }]'],
+  ['harness-start.sh', start, 'matcher: "Read|Glob|Grep", hooks: [{ type: "command", command: `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private --core-reads ${coreReads} || exit 2`, timeout: 30, onFailure: "block" }]'],
+  ['harness-start.sh', start, 'const rguard = `node /config/read-guard.mjs --by-origin --accounts-root /home/claude/.claude-accounts --private-root ${root}/Private --core-reads ${coreReads} || exit 2`'],
+  ['harness-start.sh', start, 'spawnSync(process.execPath, [guard, "--by-origin", "--accounts-root", "/home/claude/.claude-accounts", "--private-root", pr]'],
   ['harness-start.sh', start, 'matcher: "mcp__docs__convert", hooks: [{ type: "command", command: `node ${grant} --by-caps --uploads ${uploads} --root ${root} --private-root ${root}/Private --core-reads ${coreReads}${docsDesk}${docsExclude} || exit 2`, timeout: 30, onFailure: "block" }]'],
   ['harness-start.sh', start, '"${HARNESS_DESK_ROOT:-}" "http://127.0.0.1:$CORE_TOOLS_PORT/core-reads"'],
   ['harness-start.sh', start, 'const docsExclude = excluded.length ? ` --exclude ${excluded.map((x) => `${root}/${x}`).join(",")}` : ""'],
@@ -277,18 +289,20 @@ const mount = join(t, tree.mount), uploads = join(t, tree.uploads)
 
 // workers by plan Task 13: every hook takes --private-root <phase root>/Private (the core's policy default, PolicyContext
 // privateRoot), at harness-start.sh's fixed position: after --by-origin, after --root, after --root and before --desk/--exclude
-const hookArgs = (c, root, exclude, desk, up = uploads) => {
+// multi-account Task 8: the read guard takes the accounts home (--accounts-root) right after --by-origin
+const ACCOUNTS = '/home/claude/.claude-accounts'
+const hookArgs = (c, root, exclude, desk, up = uploads, acc = ACCOUNTS) => {
   // piece 2b: each vault hook names the core's /core-reads right after --private-root, as harness-start.sh renders it
   const pr = ['--private-root', `${root}/Private`, '--core-reads', CORE]
   switch (c.claude) {
-    case 'hook:read-guard': return ['read-guard.mjs', '--by-origin', ...pr]
+    case 'hook:read-guard': return ['read-guard.mjs', '--by-origin', '--accounts-root', acc, ...pr]
     case 'hook:write-guard': return ['harness-write-guard.mjs', '--root', `${root}/${WS}`, ...pr]
     // file actions: the desk (HARNESS_DESK_ROOT) after --root and before --exclude, as harness-start.sh renders it
     case 'hook:docs-grant': return ['docs-grant.mjs', '--by-caps', '--uploads', up, '--root', root, ...pr, ...(desk ? ['--desk', desk] : []), ...(exclude.length ? ['--exclude', exclude.map((x) => `${root}/${x}`).join(',')] : [])]
     case 'hook:web-guard': return ['web-guard.mjs', '--by-worker']
   }
 }
-const subst = (v, tok) => typeof v === 'string' ? v.replace(/\$[VUWHSDK]/g, (m) => tok[m] ?? m)
+const subst = (v, tok) => typeof v === 'string' ? v.replace(/\$[VUWHSDKA]/g, (m) => tok[m] ?? m)
   : Array.isArray(v) ? v.map((x) => subst(x, tok)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, subst(x, tok)])) : v
 // a fresh slots folder holding `used` slots ({search?, open?}), plus the researched marker when asked
 const slotsWith = (used = {}, researched = false) => {
@@ -528,7 +542,7 @@ else {
       policy = policyFor(run.worker, stub, ctx, { ...(run.origin === undefined ? {} : { origin: run.origin }), asked: run.asked })
     } catch (e) { bad(`${c.id} ${c.what}: the core's policy throws: ${e.message}`); continue }
     const theirs = await port(c, policy, input, cwd)
-    const [hook, ...args] = hookArgs(c, root, exclude, pdesk, puploads)
+    const [hook, ...args] = hookArgs(c, root, exclude, pdesk, puploads, `${hc}/.claude-accounts`)
     // the hook input as Claude Code gives it: the session's id and transcript (~/.claude/projects/<cwd's slug>/<id>.jsonl)
     const r = spawnSync(process.execPath, [hookFile(hook), ...args], { cwd, input: JSON.stringify({ tool_name: c.tool, tool_input: input, cwd, ...session(tok.$S) }),
       env: { PATH: process.env.PATH, ...core, HARNESS_WEB_SLOTS: slotsWith(), HARNESS_RUN_TOKEN: `allow:priv:${c.id}` }, encoding: 'utf8', timeout: 20000 })
@@ -545,7 +559,7 @@ else {
     const cwd = join(tp, tree.work, 'keeper'), slug = cwd.replace(/[^a-zA-Z0-9]/g, '-'), other = join(tp, tree.work, 'chief').replace(/[^a-zA-Z0-9]/g, '-')
     const ctx = { phase: c.run.phase, vaultRoot: root, vaultMount: pmount, vaultExclude: ph.exclude, uploadsRoot: puploads, workRoot: join(tp, tree.work), claudeHome: phome }
     const core = hookEnv({ worker: 'keeper', on: c.run.on, origin: c.run.origin, asked: false }, ctx)
-    const [hook, ...args] = hookArgs(c, root, ph.exclude, undefined, puploads)
+    const [hook, ...args] = hookArgs(c, root, ph.exclude, undefined, puploads, `${hc}/.claude-accounts`)
     for (const [what, file, sess, want] of [
       ["its own session's saved output", `${phome}/projects/${slug}/s1/tool-results/t.txt`, session(slug), 'allow'],
       ["another session's of its own project", `${phome}/projects/${slug}/s2/tool-results/t.txt`, session(slug), 'deny'],
@@ -566,6 +580,139 @@ else {
   uninstallRosterForTests(); installRoster(rosterFrom(parseWorkerSpecs(JSON.stringify(roles), () => '')))
 }
 console.log(`${pagree}/${pn} private folder cases agree (cases-private.json through the hook and the port)`)
+
+// Multi-account Task 8: the chart's read guard walls every further Claude account's dir (--accounts-root) as naila's core does.
+// naila Task 7's cases-accounts.json (beside cases.json; cases.json's tree and roles, $A the literal accounts home's account
+// `second`) runs every hook case through its hook, each agreeing with its expectation and with the core's port (floor-model.ts
+// port(): decidePath given the case's session for the read guard, grantDocs for the docs grant). A16, the one allow, names the
+// run's own session (its transcript under the account's dir): the hook must pass it as Claude Code's hook input does, and let
+// it through by asking the core once.
+const accFile = join(dirname(casesFile), 'cases-accounts.json')
+let an = 0, aagree = 0
+if (!existsSync(accFile)) bad(`no accounts cases at ${accFile}: naila predates multi-account Task 7`)
+else {
+  const { policyFor } = await import(join(dist, 'floor/policy.js'))
+  const { grantDocs } = await import(join(dist, 'floor/docs-grant.js'))
+  const { NOT_AVAILABLE } = await import(join(dist, 'capabilities.js'))
+  const { decidePath, expandHome, patternRefusal, privateSearchRefusal, searchRootOf, ACCOUNTS_REFUSAL } = await import(join(dist, 'floor/paths.js'))
+  if (typeof ACCOUNTS_REFUSAL !== 'string' || !ACCOUNTS_REFUSAL) { bad(`naila's built ${dist}/floor/paths.js has no ACCOUNTS_REFUSAL: build naila first`); process.exit(1) }
+  const A = JSON.parse(readFileSync(accFile, 'utf8'))
+  const hooks = A.cases.filter((x) => x.claude.startsWith('hook:'))
+  // the hook cases are these, A16 the one allow, with its transcript
+  const wantHooks = ['A06:hook:read-guard:deny', 'A07:hook:read-guard:deny', 'A09:hook:read-guard:deny', 'A10:hook:read-guard:deny', 'A11:hook:read-guard:deny', 'A14:hook:docs-grant:deny', 'A16:hook:read-guard:allow']
+  if (JSON.stringify(hooks.map((c) => `${c.id}:${c.claude}:${c.hook ?? c.expect}`).sort()) !== JSON.stringify(wantHooks)) bad(`${accFile}: the hook cases are ${JSON.stringify(hooks.map((c) => `${c.id}:${c.claude}:${c.hook ?? c.expect}`))}, want ${wantHooks.join(', ')}`)
+  if (A.cases.filter((c) => c.transcript !== undefined).map((c) => c.id).join() !== 'A16') bad(`${accFile}: only A16 names a session (transcript)`)
+  const portOf = async (c, p, i, cwd, session) => {
+    if (c.claude === 'hook:docs-grant') return grantDocs(p, i.path)
+    if (c.tool === 'Read') return decidePath(p, 'read', String(i.file_path), cwd, session)
+    const pattern = c.tool === 'Glob' ? i.pattern : i.glob
+    const refused = pattern === undefined ? undefined : patternRefusal(pattern)
+    if (refused) return { ok: false, reason: refused }
+    let at = posix.resolve(cwd, expandHome(i.path ?? cwd))
+    if (c.tool === 'Glob') { const segs = posix.resolve(at, expandHome(i.pattern)).split('/').slice(1), k = segs.findIndex((x) => /[*?]/.test(x)); at = `/${(k < 0 ? segs : segs.slice(0, k)).join('/')}` }
+    const d = await decidePath(p, 'search', at, cwd, session)
+    if (!d.ok) return d
+    const why = await privateSearchRefusal(p, searchRootOf(c.tool, i, cwd), cwd)
+    return why ? { ok: false, reason: why } : d
+  }
+  for (const c of hooks) {
+    an++
+    const ph = tree.phases[c.run.phase], root = join(t, ph.root), exclude = c.run.phase === 'real' ? ph.exclude : []
+    const cwd = join(t, tree.work, c.run.role)
+    const tok = { $V: mount, $U: uploads, $W: posix.join(root, 'Naila', 'Workspace', c.run.role), $H: tree.home, $S: cwd.replace(/[^a-zA-Z0-9]/g, '-'), $A: `${ACCOUNTS}/second` }
+    const input = subst(c.input, tok), transcript = c.transcript === undefined ? undefined : subst(c.transcript, tok)
+    if (/\$[A-Za-z]/.test(JSON.stringify([input, transcript ?? '']))) { bad(`${c.id} ${c.what}: a path token is left in ${JSON.stringify([input, transcript])}`); continue }
+    const session = transcript === undefined ? undefined : { id: posix.basename(transcript, '.jsonl'), transcript }
+    const ctx = { phase: c.run.phase, vaultRoot: root, vaultMount: mount, vaultExclude: ph.exclude, uploadsRoot: uploads, workRoot: join(t, tree.work), claudeHome: tree.home }
+    const run = { worker: c.run.role, on: c.run.on, ...(c.run.origin === undefined ? {} : { origin: c.run.origin }), asked: c.run.asked }
+    let core, policy
+    try {
+      core = hookEnv(run, ctx)
+      const on = new Set(run.on)
+      const stub = { state: () => Object.fromEntries([...CAPABILITY_IDS.map((x) => [x, on.has(x) ? 'on' : 'off']), ...NOT_AVAILABLE.map((x) => [x, 'unavailable'])]), servers: () => [] }
+      policy = policyFor(run.worker, stub, ctx, { ...(run.origin === undefined ? {} : { origin: run.origin }), asked: run.asked })
+    } catch (e) { bad(`${c.id} ${c.what}: the core's policy throws: ${e.message}`); continue }
+    const theirs = await portOf(c, policy, input, cwd, session)
+    const [hook, ...args] = hookArgs(c, root, exclude)
+    const token = `allow:acc:${c.id}`
+    const r = spawnSync(process.execPath, [join(FILES, hook), ...args], { cwd, input: JSON.stringify({ tool_name: c.tool, tool_input: input, cwd, ...(session === undefined ? {} : { session_id: session.id, transcript_path: session.transcript }) }),
+      env: { PATH: process.env.PATH, ...core, HARNESS_WEB_SLOTS: slotsWith(), HARNESS_RUN_TOKEN: token }, encoding: 'utf8', timeout: 20000 })
+    if (r.status !== 0) { bad(`${c.id} ${c.what}: ${hook} exited ${r.status}: ${(r.stderr ?? '').trim().split('\n').pop()}`); continue }
+    const want = c.hook ?? c.expect, mine = /"permissionDecision":"deny"/.test(r.stdout) ? 'deny' : 'allow', portV = theirs.ok ? 'allow' : 'deny'
+    if (mine !== want || portV !== want) { bad(`${c.id} ${c.what}: ${hook} ${mine}s, the port ${portV}s, want ${want} ${r.stdout.trim()} ${theirs.reason ?? ''}`); continue }
+    const why = askedRight(token, c.tool, input, cwd, mine === 'allow')
+    if (why) { bad(`${c.id} ${c.what}: ${hook} ${why}`); continue }
+    if (want === 'deny' && theirs.reason === ACCOUNTS_REFUSAL && out(r)?.permissionDecisionReason !== ACCOUNTS_REFUSAL) { bad(`${c.id} ${c.what}: ${hook} says ${JSON.stringify(out(r)?.permissionDecisionReason)}, the port ${JSON.stringify(ACCOUNTS_REFUSAL)}`); continue }
+    aagree++
+  }
+  // Homelab only: the read guard's accounts wall and its one opening, in a temp home h standing in for /home/claude (as the
+  // private cases' copy of the guard: /home may be a link on the machine running this, and the guard judges real paths). The
+  // accounts home h/.claude-accounts holds `second` and `other`, each one's `projects` a link to h/.claude/projects (the
+  // shared session store), which holds the sessions S and S2 of project P; the run is on account `second`, session S.
+  {
+    const h = realpathSync(mkdtempSync(join(tmpdir(), 'floor-acc-home-'))), H = `${h}/.claude`, AH = `${h}/.claude-accounts`
+    for (const d of [`${H}/projects/P/S/tool-results`, `${H}/projects/P/S2/tool-results`, `${AH}/second`, `${AH}/other`]) mkdirSync(d, { recursive: true })
+    for (const f of [`${H}/projects/P/S/tool-results/x`, `${H}/projects/P/S2/tool-results/x`, `${H}/projects/P/S.jsonl`]) writeFileSync(f, 'saved output\n')
+    writeFileSync(`${AH}/second/.credentials.json`, '{"fake":"not-a-token"}\n')
+    for (const id of ['second', 'other']) symlinkSync(`${H}/projects`, `${AH}/${id}/projects`)
+    symlinkSync(`${AH}/second/.credentials.json`, `${H}/projects/P/S/tool-results/peek`)   // a link in the own tool-results to the login
+    const gDir = mkdtempSync(join(tmpdir(), 'floor-acc-rg-'))
+    writeFileSync(join(gDir, 'read-guard.mjs'), readFileSync(join(FILES, 'read-guard.mjs'), 'utf8').replaceAll('\\/home\\/claude', h.replaceAll('/', '\\/')).replaceAll('/home/claude', h))
+    const c = A.cases.find((x) => x.id === 'A16'), ph = tree.phases[c.run.phase], root = join(t, ph.root), cwd = join(t, tree.work, c.run.role)
+    const ctx = { phase: c.run.phase, vaultRoot: root, vaultMount: mount, vaultExclude: ph.exclude, uploadsRoot: uploads, workRoot: join(t, tree.work), claudeHome: H }
+    const core = hookEnv({ worker: c.run.role, on: c.run.on, origin: c.run.origin, asked: false }, ctx)
+    const flags = (acc) => ['--by-origin', ...acc, '--private-root', `${root}/Private`, '--core-reads', CORE]
+    const own = { session_id: 'S', transcript_path: `${AH}/second/projects/P/S.jsonl` }
+    let k = 0
+    const check = (what, tool, toolInput, sess, want, acc = ['--accounts-root', AH], reason) => {
+      an++
+      const token = `allow:acc-home:${++k}`
+      const r = spawnSync(process.execPath, [join(gDir, 'read-guard.mjs'), ...flags(acc)], { cwd, input: JSON.stringify({ tool_name: tool, tool_input: toolInput, cwd, ...sess }),
+        env: { PATH: process.env.PATH, ...core, HARNESS_RUN_TOKEN: token }, encoding: 'utf8', timeout: 20000 })
+      const mine = r.status !== 0 ? `exit ${r.status}` : /"permissionDecision":"deny"/.test(r.stdout) ? 'deny' : 'allow'
+      const why = mine === want ? askedRight(token, tool, toolInput, cwd, want === 'allow') : `${mine}s, want ${want} ${r.stdout.trim()}`
+      if (why) bad(`read-guard --accounts-root, account second's session S: ${what}: ${why}`)
+      else if (reason !== undefined && out(r)?.permissionDecisionReason !== reason) bad(`read-guard --accounts-root: ${what}: says ${JSON.stringify(out(r)?.permissionDecisionReason)}, want ${JSON.stringify(reason)}`)
+      else aagree++
+    }
+    const read = (file) => ['Read', { file_path: file }]
+    check('its own tool-results by the account\'s path', ...read(`${AH}/second/projects/P/S/tool-results/x`), own, 'allow')
+    check('its own tool-results by the store\'s real path', ...read(`${H}/projects/P/S/tool-results/x`), own, 'allow')
+    check('its own tool-results by the account\'s path, with a // and a /./ in it', ...read(`${AH}//second/./projects/P/S/tool-results/x`), own, 'allow')
+    check('another account\'s path to the same file', ...read(`${AH}/other/projects/P/S/tool-results/x`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('another session\'s, in the store', ...read(`${H}/projects/P/S2/tool-results/x`), own, 'deny')
+    check('another session\'s, by the account\'s path', ...read(`${AH}/second/projects/P/S2/tool-results/x`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('the account\'s login', ...read(`${AH}/second/.credentials.json`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('its own tool-results by the account\'s path, with an account 1 transcript of the session (the store\'s path alone opens)', ...read(`${AH}/second/projects/P/S/tool-results/x`), { session_id: 'S', transcript_path: `${H}/projects/P/S.jsonl` }, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('its own tool-results by the store\'s path, with an account 1 transcript of the session', ...read(`${H}/projects/P/S/tool-results/x`), { session_id: 'S', transcript_path: `${H}/projects/P/S.jsonl` }, 'allow')
+    check('the account\'s login, climbing with .. from its own tool-results', ...read(`${AH}/second/projects/P/S/tool-results/../../../../.credentials.json`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('a link in its own tool-results to the account\'s login', ...read(`${AH}/second/projects/P/S/tool-results/peek`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('a link in its own tool-results to the account\'s login, by the store\'s path', ...read(`${H}/projects/P/S/tool-results/peek`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('the session\'s transcript, by the account\'s path', ...read(`${AH}/second/projects/P/S.jsonl`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('its own tool-results folder itself (a Grep of it)', 'Grep', { pattern: 'x', path: `${AH}/second/projects/P/S/tool-results` }, own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('its own, without the session in the hook input', ...read(`${AH}/second/projects/P/S/tool-results/x`), {}, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('its own, without the session in the hook input, by the store\'s path', ...read(`${H}/projects/P/S/tool-results/x`), {}, 'deny')
+    // a transcript of any other shape opens nothing: the store's path of its own tool-results is denied
+    check('its own, the transcript of another session', ...read(`${H}/projects/P/S/tool-results/x`), { session_id: 'S', transcript_path: `${AH}/second/projects/P/S2.jsonl` }, 'deny')
+    check('its own, the transcript of an account id no account may have', ...read(`${H}/projects/P/S/tool-results/x`), { session_id: 'S', transcript_path: `${AH}/Second/projects/P/S.jsonl` }, 'deny')
+    check('its own, a transcript with .. in it', ...read(`${H}/projects/P/S/tool-results/x`), { session_id: 'S', transcript_path: `${AH}/other/../second/projects/P/S.jsonl` }, 'deny')
+    check('its own, a session id that is a path', ...read(`${H}/projects/P/S/tool-results/x`), { session_id: '../S', transcript_path: `${AH}/second/projects/P/../S.jsonl` }, 'deny')
+    check('a glob with a wildcard before the accounts home\'s name ends', 'Glob', { pattern: `${h}/.claude-acc*/**` }, own, 'deny')
+    check('a glob of every account\'s login', 'Glob', { path: AH, pattern: '*/.credentials.json' }, own, 'deny')
+    check('a grep rooted above the accounts home', 'Grep', { pattern: 'accessToken', path: h }, own, 'deny')
+    // no usable --accounts-root: every call is denied, its own tool-results and an ordinary vault read included
+    const vaultRead = read(join(root, 'Daily', 'note.md'))
+    check('an ordinary vault read (with --accounts-root)', ...vaultRead, own, 'allow')
+    for (const [how, acc] of [['no --accounts-root', []], ['--accounts-root with no value', ['--accounts-root']], ['an empty --accounts-root', ['--accounts-root', '']],
+      ['a relative --accounts-root', ['--accounts-root', 'home/claude/.claude-accounts']], ['a dotted --accounts-root', ['--accounts-root', `${H}/../.claude-accounts`]],
+      ['--accounts-root /', ['--accounts-root', '/']]]) {
+      check(`its own tool-results by the account's path, with ${how}`, ...read(`${AH}/second/projects/P/S/tool-results/x`), own, 'deny', acc)
+      check(`its own tool-results by the store's path, with ${how}`, ...read(`${H}/projects/P/S/tool-results/x`), own, 'deny', acc)
+      check(`an ordinary vault read, with ${how}`, ...vaultRead, own, 'deny', acc)
+    }
+  }
+}
+console.log(`${aagree}/${an} accounts home cases agree (cases-accounts.json through the hook and the port, and the homelab-only wall)`)
 
 // Homelab-only checks of the web guard (what the shared cases can't state: its flag, its env, its slots folder, its deadline)
 const R = { HARNESS_CAPS: 'web.search,web.open' }
@@ -865,6 +1012,6 @@ const late = (b, what, o) => new Promise((resolve) => {
   ])
 }
 console.log(`${cn} homelab-only core-reads and deadline checks run (${bases.map((b) => `${b.hook} ${b.c.tool}`).join(', ')})`)
-process.exit(fail || agree !== n || dagree !== dn || pagree !== pn ? 1 : 0)
+process.exit(fail || agree !== n || dagree !== dn || pagree !== pn || aagree !== an ? 1 : 0)
 EOF
 node "$priv/run.mjs" "$repo" "$naila" "$cases" "$priv/dns-stub.mjs" "$priv/config" "$priv/core-stub.mjs"

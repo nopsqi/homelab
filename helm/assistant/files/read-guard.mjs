@@ -23,6 +23,14 @@
 // Code's own hook input (transcript_path ~/.claude/projects/<P>/<session_id>.jsonl, session_id), never from the model. Each
 // role runs in its own folder, so <P> is the role's: no run reads another session's saved outputs, another role's (a private
 // role's) above all. Hook input without them, or not of that shape, opens no tool-results. Without flags as before.
+// --accounts-root DIR (multi-account; the harness runs, required with --by-origin or --private-root: /home/claude/.claude-accounts,
+// where each further Claude account keeps its own config dir DIR/<id>, its `projects` a link to ~/.claude/projects, the shared
+// session store): every path under DIR, as given or real, is refused, and so is a wildcard before DIR ends; a Glob or Grep
+// rooted above DIR is refused too. The one opening: the run's own session's tool-results, when the hook input's transcript_path
+// is DIR/<id>/projects/<P>/<session_id>.jsonl: DIR/<id>/projects/<P>/<session_id>/tool-results/ and its real path in the shared
+// store, ~/.claude/projects/<P>/<session_id>/tool-results/ (naila's sessionResults in packages/harness/src/floor/paths.ts, copied:
+// a path is opened only strictly inside one of the opened folders, as given and as its real path both). A missing, empty,
+// relative or dotted DIR denies every call.
 import { realpathSync } from 'node:fs'
 import { dirname, isAbsolute, resolve } from 'node:path'
 
@@ -53,10 +61,14 @@ const why = !byOrigin ? 'Under ~/.claude only uploads/ (files the user sent) and
 // word for word
 const PRIVATE_SEARCH = 'search a folder: the vault root holds private folders'
 const PRIVATE_TEXT = 'That folder is private: only the worker it belongs to may read or write it.'
+// the accounts home (--accounts-root): naila's ACCOUNTS_REFUSAL (packages/harness/src/floor/paths.ts), word for word
+const ACCOUNTS_TEXT = "Under ~/.claude-accounts only this session's own tool results may be read."
 const plainAbs = (p) => typeof p === 'string' && p.startsWith('/') && !/[\\\x00-\x1f\x7f]/.test(p) && !p.split('/').some((s) => s === '..' || s === '.')
 const fold = (s) => s.normalize('NFC').toLowerCase().normalize('NFC')
 const prAt = process.argv.indexOf('--private-root'), prArg = prAt < 0 ? undefined : process.argv[prAt + 1]
-const needPrivate = byOrigin || prAt >= 0
+const accAt = process.argv.indexOf('--accounts-root'), accArg = accAt < 0 ? undefined : process.argv[accAt + 1]
+const needPrivate = byOrigin || prAt >= 0 || accAt >= 0
+const ACC = needPrivate && plainAbs(accArg) ? accArg.replace(/\/+$/, '') : ''   // '' (none, or `/`): every call is denied
 const PR = needPrivate && plainAbs(prArg) ? prArg.replace(/\/+$/, '') : ''   // '' (none, or `/`): every call is denied
 const worker = process.env.HARNESS_WORKER, ownEnv = process.env.HARNESS_PRIVATE_OWN
 const ownName = PR && typeof worker === 'string' && /^[a-z][a-z0-9-]*$/.test(worker) && plainAbs(ownEnv) && ownEnv.replace(/\/+$/, '') === `${PR}/${worker}` ? fold(worker) : undefined
@@ -102,12 +114,32 @@ for await (const chunk of process.stdin) input += chunk
 let e = {}
 try { e = JSON.parse(input) } catch { /* unreadable: fall through to the deny below */ }
 const i = e.tool_input ?? {}
-const sid = typeof e.session_id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(e.session_id) ? e.session_id : undefined
-const proj = sid === undefined || typeof e.transcript_path !== 'string' ? undefined
-  : new RegExp(`^/home/claude/\\.claude/projects/([A-Za-z0-9-]{1,255})/${sid}\\.jsonl$`).exec(e.transcript_path)?.[1]
-const RESULTS = !needPrivate ? /^\/home\/claude\/\.claude\/projects\/[^/]+\/[^/]+\/tool-results\//
-  : proj === undefined ? undefined : new RegExp(`^/home/claude/\\.claude/projects/${proj}/${sid}/tool-results/`)
+// the run's own session's tool-results (the harness runs; naila's sessionResults, copied): the session id, a project folder
+// (Claude Code's slug: no `.`, so never `..`) and an account id of these shapes, from Claude Code's own hook input
+const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/
+const PROJECT = '[A-Za-z0-9-]{1,255}', ACCOUNT_ID = '[a-z][a-z0-9]{0,15}'
+const literal = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const sessionResults = () => {
+  const sid = e.session_id, tr = e.transcript_path
+  if (typeof sid !== 'string' || !SESSION_ID.test(sid) || typeof tr !== 'string') return []
+  const one = new RegExp(`^${literal(CLAUDE)}/projects/(${PROJECT})/${sid}\\.jsonl$`).exec(tr)
+  if (one) return [`${CLAUDE}/projects/${one[1]}/${sid}/tool-results`]
+  const extra = ACC ? new RegExp(`^${literal(ACC)}/(${ACCOUNT_ID})/projects/(${PROJECT})/${sid}\\.jsonl$`).exec(tr) : null
+  return extra ? [`${ACC}/${extra[1]}/projects/${extra[2]}/${sid}/tool-results`, `${CLAUDE}/projects/${extra[2]}/${sid}/tool-results`] : []
+}
+// the walled homes, as named and real; a folder's real path counts only where it stays inside them and keeps the session's own
+// projects/<P>/<id>/tool-results tail
+const ACCS = ACC ? [...new Set([ACC, real(ACC)])] : []
+const walls = [...new Set([CLAUDE, real(CLAUDE)]), ...ACCS]
+const results = needPrivate ? sessionResults() : []
+const opened = [...new Set([...results, ...results.flatMap((r) => {
+  const rr = real(r), tail = r.slice(r.lastIndexOf('/projects/'))
+  return rr.endsWith(tail) && walls.some((b) => rr.startsWith(`${b}/`)) ? [rr] : []
+})])]
+const mine = (x) => opened.some((r) => x.startsWith(`${r}/`))
+const RESULTS = !needPrivate ? /^\/home\/claude\/\.claude\/projects\/[^/]+\/[^/]+\/tool-results\// : undefined   // the RC lines
 const OK = [UPLOADS, RESULTS].filter(Boolean)
+const open = (p) => OK.some((r) => r.test(p)) || mine(p)
 const home = (p) => p.replace(/^~(?=\/|$)/, '/home/claude')
 // Glob's pattern is a path (relative ones start at its `path` or the cwd); Grep's pattern is a regex, not a path.
 const globPath = e.tool_name === 'Glob' && typeof i.pattern === 'string' ? resolve(home(i.path ?? e.cwd ?? '/'), home(i.pattern)) : undefined
@@ -117,10 +149,15 @@ const paths = raw.map(real)
 const wild = (p) => { const k = p.search(/[*?[{]/); if (k < 0) return false; const lit = p.slice(0, k)
   // Braces hide paths (uploads/{x,../agents}/*): none under /home/claude, and no `..` anywhere after a wildcard.
   if (p.slice(k).includes('..') || (p.includes('{') && (p.startsWith('/home/claude/') || '/home/claude/'.startsWith(lit)))) return true
-  return CLAUDE.startsWith(lit) || ((lit + '/').startsWith(CLAUDE + '/') && !OK.some((r) => r.test(lit))) }
-const inside = (p) => p === '/home/claude/.claude.json' || ((p === CLAUDE || p.startsWith(CLAUDE + '/')) && !OK.some((r) => r.test(p)))
-// A Glob or Grep rooted above ~/.claude (/home/claude, /home, /) would search inside it.
-const above = (p) => e.tool_name !== 'Read' && (p === '/' || CLAUDE.startsWith(p.replace(/\/\*\*.*$/, '').replace(/\/+$/, '') + '/'))
+  return CLAUDE.startsWith(lit) || ((lit + '/').startsWith(CLAUDE + '/') && !open(lit)) }
+const inside = (p) => p === '/home/claude/.claude.json' || ((p === CLAUDE || p.startsWith(CLAUDE + '/')) && !open(p))
+// --accounts-root: a path under DIR (as named or real) that is not strictly inside the run's own session's tool-results, or a
+// wildcard before DIR ends (/home/claude/.claude-acc*/…, /home/*/.claude-accounts/…)
+const under = (x, b) => x === b || x.startsWith(`${b}/`)
+const walled = (p) => ACCS.some((a) => under(p, a)) && !mine(p)
+const wildAcc = (p) => { const k = p.search(/[*?[{]/); return k >= 0 && ACCS.some((a) => a.startsWith(p.slice(0, k))) }
+// A Glob or Grep rooted above ~/.claude or the accounts home (/home/claude, /home, /) would search inside it.
+const above = (p) => e.tool_name !== 'Read' && (p === '/' || [CLAUDE, ...ACCS].some((h) => h.startsWith(p.replace(/\/\*\*.*$/, '').replace(/\/+$/, '') + '/')))
 // the private roots (as named and real, folded); a path under an entry of one but the run's own folder
 const prs = PR ? [...new Set([PR, real(PR)])].map(fold) : []
 const othersPrivate = (p) => { const f = fold(p); return prs.some((r) => f.startsWith(`${r}/`) && f.slice(r.length + 1).split('/')[0] !== ownName) }
@@ -139,7 +176,9 @@ const deny = (why) => { denied = true; console.log(JSON.stringify({ hookSpecific
 const pats = [e.tool_name === 'Glob' ? i.pattern : undefined, e.tool_name === 'Grep' ? i.glob : undefined].filter((p) => typeof p === 'string')
 const sneaky = pats.some((p) => /[{}[\]\\]/.test(p) || p.includes('..'))
 if (needPrivate && !PR) deny('No private root is set for this run, so nothing may be read.')
+else if (needPrivate && !ACC) deny('No accounts root is set for this run, so nothing may be read.')
 else if (sneaky) deny('Use plain wildcards only (*, ?, **) in file patterns: no {braces}, [classes], backslashes or `..`. Search twice instead of using braces.')
+else if (e.tool_name && ([...raw, ...paths].some(walled) || raw.some(wildAcc))) deny(ACCOUNTS_TEXT)
 else if (!e.tool_name || paths.some(inside) || raw.some(wild)) deny(why)
 else if (paths.some(above)) deny('That search would include ~/.claude: search a narrower folder (the vault, an upload folder, your own folder).')
 else if (PR && e.tool_name !== 'Read' && (() => { const r = searchRoot(); return [r, real(r)].some(atOrAbove) })()) deny(PRIVATE_SEARCH)

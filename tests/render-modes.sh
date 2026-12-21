@@ -6139,10 +6139,16 @@ PY
 # Multiple accounts Task 9: harness.providerAccounts and the core's env HARNESS_PROVIDER_ACCOUNTS (harness-start's
 # prepare_accounts: account switch Task 7's section below):
 #  - prod renders HARNESS_PROVIDER_ACCOUNTS={"claude-subscription":["main","second"]} on the harness container, and the default
-#    (no accounts) none; each of an unknown provider, an empty list, an uppercase id, a repeated id, a dashed id and five ids
-#    fails the render saying harness.providerAccounts; naila's built parseProviderAccounts reads the rendered value;
+#    (no accounts) {"claude-subscription":["main"]}; each of an unknown provider, an empty list, an uppercase id, a repeated id,
+#    a dashed id and 11 ids fails the render saying harness.providerAccounts (10 ids render); naila's built parseProviderAccounts
+#    reads the rendered value;
+#  - account switch Task 8: harness.accountSwitch renders HARNESS_ACCOUNT_SWITCH only when non-empty (prod and the default
+#    none); claude-subscription, an unlisted active, a provider outside providerAccounts and a backup that is no bool each fail
+#    the render saying harness.accountSwitch; {anthropic-api:{active:b2,backup:true}} renders, and naila's built seedSettings
+#    reads the env;
 #  - the prod, test-phase and staging renders differ from <git-ref>'s only in this plan's lists (HARNESS_PROVIDER_ACCOUNTS,
-#    harness-start.sh, the read guard and the static settings Task 8 changed) and the checksums.
+#    HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the static settings, the harness login
+#    alerts) and the checksums.
 python3 - "$ref" "$tmp/prod.yaml" "$tmp/prod-ref.yaml" "$tmp/new.yaml" "$tmp/old-harness.yaml" "$tmp/staging.yaml" "$tmp/staging-ref.yaml" <<'PY'
 import sys, yaml, json, os, re, subprocess, copy, tempfile, shutil, stat
 ref = sys.argv[1]
@@ -6159,16 +6165,45 @@ bad = []
 tag = "harness.providerAccounts"
 WANT = '{"claude-subscription":["main","second"]}'
 if env(prod, "HARNESS_PROVIDER_ACCOUNTS") != WANT: bad.append(f"{tag}: prod's HARNESS_PROVIDER_ACCOUNTS is {env(prod, 'HARNESS_PROVIDER_ACCOUNTS')!r}, want {WANT!r}")
+def objs(p): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(p.stdout) if d}
 p = render("--set", "harness.phase=test", "--set-json", "harness.providerAccounts={}")
+DEF = '{"claude-subscription":["main"]}'
 if p.returncode != 0: bad.append(f"{tag}: the default (no accounts) render failed: {p.stderr.strip()[-200:]!r}")
-elif env({k: v for k, v in yaml.safe_load_all(p.stdout) and {(d['kind'], d['metadata']['name']): d for d in yaml.safe_load_all(p.stdout) if d}.items()}, "HARNESS_PROVIDER_ACCOUNTS") is not None: bad.append(f"{tag}: the default render sets HARNESS_PROVIDER_ACCOUNTS")
+elif env(objs(p), "HARNESS_PROVIDER_ACCOUNTS") != DEF: bad.append(f"{tag}: the default render's HARNESS_PROVIDER_ACCOUNTS is {env(objs(p), 'HARNESS_PROVIDER_ACCOUNTS')!r}, want {DEF!r}")
 for what, val_ in (("an unknown provider", {"nope": ["a"]}), ("an empty list", {"claude-subscription": []}), ("an uppercase id", {"claude-subscription": ["Main"]}),
                    ("a repeated id", {"claude-subscription": ["a", "a"]}), ("a dashed id", {"claude-subscription": ["a-b"]}),
-                   ("five ids", {"claude-subscription": ["a", "b", "c", "d", "e"]}), ("a list that is no list", {"claude-subscription": "a"})):
+                   ("11 ids", {"claude-subscription": [f"a{i}" for i in range(11)]}), ("a list that is no list", {"claude-subscription": "a"})):
     p = render("--set-json", "harness.providerAccounts=" + json.dumps(val_))
     if p.returncode == 0 or "harness.providerAccounts" not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-160:]!r}, want a failed render saying harness.providerAccounts")
 p = render("--set-json", 'harness.providerAccounts={"anthropic-api":["x"],"claude-subscription":["main","second"]}')
 if p.returncode != 0: bad.append(f"{tag}: both providers' accounts failed the render: {p.stderr.strip()[-200:]!r}")
+p = render("--set-json", "harness.providerAccounts=" + json.dumps({"claude-subscription": [f"a{i}" for i in range(10)]}))
+if p.returncode != 0: bad.append(f"{tag}: 10 ids failed the render: {p.stderr.strip()[-200:]!r}")
+# account switch Task 8: harness.accountSwitch
+tag = "harness.accountSwitch"
+if env(prod, "HARNESS_ACCOUNT_SWITCH") is not None: bad.append(f"{tag}: prod sets HARNESS_ACCOUNT_SWITCH")
+p = render("--set", "harness.phase=test", "--set-json", "harness.providerAccounts={}")
+if p.returncode == 0 and env(objs(p), "HARNESS_ACCOUNT_SWITCH") is not None: bad.append(f"{tag}: the default render sets HARNESS_ACCOUNT_SWITCH")
+API = {"anthropic-api": ["main", "b2"], "claude-subscription": ["main", "second"]}
+for what, sw in (("claude-subscription", {"claude-subscription": {"active": "main", "backup": True}}), ("an unlisted active", {"anthropic-api": {"active": "zz", "backup": True}}),
+                 ("a provider not in providerAccounts", {"nope": {"active": "main", "backup": True}}), ("a backup of 'yes'", {"anthropic-api": {"active": "b2", "backup": "yes"}}),
+                 ("no backup", {"anthropic-api": {"active": "b2"}}), ("an entry that is no map", {"anthropic-api": "b2"})):
+    p = render("--set-json", "harness.providerAccounts=" + json.dumps(API), "--set-json", "harness.accountSwitch=" + json.dumps(sw))
+    if p.returncode == 0 or "harness.accountSwitch" not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-160:]!r}, want a failed render saying harness.accountSwitch")
+SW = {"anthropic-api": {"active": "b2", "backup": True}}
+p = render("--set-json", "harness.providerAccounts=" + json.dumps(API), "--set-json", "harness.accountSwitch=" + json.dumps(SW))
+if p.returncode != 0: bad.append(f"{tag}: {SW} failed the render: {p.stderr.strip()[-200:]!r}")
+else:
+    got, pgot = env(objs(p), "HARNESS_ACCOUNT_SWITCH"), env(objs(p), "HARNESS_PROVIDER_ACCOUNTS")
+    if got is None or json.loads(got) != SW: bad.append(f"{tag}: HARNESS_ACCOUNT_SWITCH is {got!r}, want {SW}")
+    elif os.path.isfile(f"{DIST}/providers/account-settings.js"):
+        JS = ("const [dist, table, sw] = process.argv.slice(1); const a = await import(`${dist}/providers/accounts.js`); const s = await import(`${dist}/providers/account-settings.js`); "
+              "const r = await import(`${dist}/providers/roster.js`); console.log(JSON.stringify(s.seedSettings(a.parseProviderAccounts(table, r.PROVIDERS), sw, r.PROVIDERS)))")
+        q = subprocess.run(["node", "--input-type=module", "-e", JS, DIST, pgot, got], capture_output=True, text=True)
+        g = json.loads(q.stdout or "null") if q.returncode == 0 else None
+        if g is None or g.get("anthropic-api", {}).get("active") != "b2" or g["anthropic-api"].get("backup") is not True: bad.append(f"{tag}: naila's seedSettings reads the rendered env as {(q.stdout or q.stderr).strip()[-200:]!r}")
+    else: print("NOTICE: NAILA_WORKTREE has no built dist: seedSettings was not run on the rendered HARNESS_ACCOUNT_SWITCH")
+tag = "harness.providerAccounts"
 if os.path.isfile(f"{DIST}/providers/accounts.js"):
     JS = ("const [dist, raw] = process.argv.slice(1); const a = await import(`${dist}/providers/accounts.js`); const r = await import(`${dist}/providers/roster.js`); "
           "console.log(JSON.stringify(a.parseProviderAccounts(raw, r.PROVIDERS)))")
@@ -6176,30 +6211,40 @@ if os.path.isfile(f"{DIST}/providers/accounts.js"):
     if q.returncode != 0 or json.loads(q.stdout or "null") != json.loads(WANT): bad.append(f"{tag}: naila's parseProviderAccounts reads the rendered value as {(q.stdout or q.stderr).strip()[-200:]!r}")
 else: print("NOTICE: NAILA_WORKTREE has no built dist: parseProviderAccounts was not run on the rendered accounts")
 # prepare_accounts, as rendered: account switch Task 7's own section below (the image's account-dir command)
-# Multiple accounts Task 11: the login sidecar's LOGIN_ACCOUNTS and the alerts per account (call 12)
+# Multiple accounts Task 11, account switch Task 8: the login sidecar's LOGIN_ACCOUNTS and LOGIN_ACCOUNT_DIR, and the alerts that
+# follow the active account (call 13)
 tag = "login accounts"
 def login_env(r, name):
     c = next(c for c in r[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "login")
     return next((e.get("value") for e in c["env"] if e["name"] == name), None)
 def harness_rules(r): return {x["alert"]: x for g in r[("PrometheusRule", "assistant-harness-login")]["spec"]["groups"] for x in g["rules"]}
+AD_CMD = "/naila/packages/harness/dist/providers/claude-code/account-dir.js"
+J = 'job="assistant-harness-login"'
+WANT_RULES = {
+    "NailaHarnessLoggedOut": (f"naila_claude_logged_in{{{J}}} == 0 and on (account) naila_claude_account_active{{{J}}} == 1", "10m", {"severity": "critical"},
+        {"summary": "The harness pod's Claude Code is logged out", "description": "The workers can't answer. Log in again at https://naila.nopsqi.dev/harness"}),
+    "NailaHarnessAccountLoggedOut": (f"naila_claude_logged_in{{{J}}} == 0 unless on (account) naila_claude_account_active{{{J}}} == 1", "10m", {"severity": "warning"},
+        {"summary": "Claude account {{ $labels.account }} of the harness pod is logged out", "description": "Naila can't switch or fail over to it. Log it in at https://naila.nopsqi.dev/harness"}),
+    "NailaHarnessLoginMetricsMissing": (f"absent(naila_claude_logged_in{{{J}}}) or absent(naila_claude_account_active{{{J}}})", "15m", {"severity": "warning"},
+        {"summary": "No login metrics from the harness pod's login sidecar", "description": "The assistant-harness pod's login container isn't being scraped, so a dead login would go unnoticed."}),
+}
+def check_rules(r, what):
+    rr = harness_rules(r)
+    for n, w in WANT_RULES.items():
+        x = rr.get(n, {})
+        if (x.get("expr"), x.get("for"), x.get("labels"), x.get("annotations")) != w: bad.append(f"{tag}: {what}'s {n} is {x}, want {w}")
+    if any("expiry" in a_ or "expiry" in x_["expr"] for a_, x_ in rr.items()): bad.append(f"{tag}: {what}'s harness rules hold a token-expiry rule")
 if login_env(prod, "LOGIN_ACCOUNTS") != "main,second": bad.append(f"{tag}: prod's LOGIN_ACCOUNTS is {login_env(prod, 'LOGIN_ACCOUNTS')!r}, want 'main,second'")
-rp = harness_rules(prod)
-if rp["NailaHarnessLoggedOut"]["expr"] != 'naila_claude_logged_in{job="assistant-harness-login",account="main"} == 0' or rp["NailaHarnessLoggedOut"]["labels"] != {"severity": "critical"}: bad.append(f"{tag}: prod's NailaHarnessLoggedOut is {rp['NailaHarnessLoggedOut']['expr']!r} {rp['NailaHarnessLoggedOut']['labels']}")
-al = rp.get("NailaHarnessAccountLoggedOut", {})
-if (al.get("expr"), al.get("for"), al.get("labels"), al.get("annotations")) != ('naila_claude_logged_in{job="assistant-harness-login",account!="main"} == 0', "10m", {"severity": "warning"},
-        {"summary": "Claude account {{ $labels.account }} of the harness pod is logged out", "description": "Naila can't fail over to it. Log it in at https://naila.nopsqi.dev/harness"}): bad.append(f"{tag}: prod's NailaHarnessAccountLoggedOut is {al}")
-if any("expiry" in a_ or "expiry" in x_["expr"] for a_, x_ in rp.items()): bad.append(f"{tag}: the harness rules hold a token-expiry rule")
-p = render("--set-json", 'harness.providerAccounts={"claude-subscription":["main"]}')
-if p.returncode != 0: bad.append(f"{tag}: a one-account render failed: {p.stderr.strip()[-200:]!r}")
-else:
-    one = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(p.stdout) if d}
-    ro = harness_rules(one)
-    if "NailaHarnessAccountLoggedOut" in ro or "account" in ro["NailaHarnessLoggedOut"]["expr"]: bad.append(f"{tag}: a one-account render has the account rule or an account selector: {ro['NailaHarnessLoggedOut']['expr']!r}")
-    if login_env(one, "LOGIN_ACCOUNTS") != "main": bad.append(f"{tag}: a one-account render's LOGIN_ACCOUNTS is {login_env(one, 'LOGIN_ACCOUNTS')!r}")
+if login_env(prod, "LOGIN_ACCOUNT_DIR") != AD_CMD: bad.append(f"{tag}: prod's LOGIN_ACCOUNT_DIR is {login_env(prod, 'LOGIN_ACCOUNT_DIR')!r}, want {AD_CMD!r}")
+for c_ in prod[H]["spec"]["template"]["spec"]["containers"]:
+    if c_["name"] != "login" and any(e["name"] in ("LOGIN_ACCOUNTS", "LOGIN_ACCOUNT_DIR") for e in c_.get("env", [])): bad.append(f"{tag}: the {c_['name']} container has a login env")
+check_rules(prod, "prod")
 p = render("--set-json", "harness.providerAccounts={}")
-if p.returncode == 0:
-    none = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(p.stdout) if d}
-    if login_env(none, "LOGIN_ACCOUNTS") is not None or "account" in harness_rules(none)["NailaHarnessLoggedOut"]["expr"] or "NailaHarnessAccountLoggedOut" in harness_rules(none): bad.append(f"{tag}: the no-accounts render has LOGIN_ACCOUNTS or an account rule")
+if p.returncode != 0: bad.append(f"{tag}: the default render failed: {p.stderr.strip()[-200:]!r}")
+else:
+    none = objs(p)
+    if login_env(none, "LOGIN_ACCOUNTS") != "main" or login_env(none, "LOGIN_ACCOUNT_DIR") != AD_CMD: bad.append(f"{tag}: the default render's LOGIN_ACCOUNTS is {login_env(none, 'LOGIN_ACCOUNTS')!r}, LOGIN_ACCOUNT_DIR {login_env(none, 'LOGIN_ACCOUNT_DIR')!r}")
+    check_rules(none, "the default render")
 sc = next(c for c in prod[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "login")
 if {"name": "home", "mountPath": "/home/claude"} not in sc["volumeMounts"] or any(m.get("readOnly") and m["name"] == "home" for m in sc["volumeMounts"]): bad.append(f"{tag}: the sidecar does not mount the home volume writable")
 if subprocess.run(["git", "diff", "--quiet", ref, "--", "helm/assistant/templates/login.yaml"]).returncode != 0: bad.append(f"{tag}: login.yaml (the RC pod's) differs from {ref}'s")
@@ -6213,11 +6258,11 @@ def pods_env(r, drop):
         t = r[dk]["spec"]["template"]
         t["metadata"].get("annotations", {}).pop("checksum/config", None)
         if dk == H:
-            for c in t["spec"]["containers"]: c["env"] = [e for e in c.get("env", []) if e["name"] not in (drop, "LOGIN_ACCOUNTS")]
+            for c in t["spec"]["containers"]: c["env"] = [e for e in c.get("env", []) if e["name"] not in (drop, "HARNESS_ACCOUNT_SWITCH", "LOGIN_ACCOUNTS", "LOGIN_ACCOUNT_DIR")]
     r.pop(("PrometheusRule", "assistant-harness-login"), None)   # Task 11's own checks above hold its alerts
     return r
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
-    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, LOGIN_ACCOUNTS, harness-start.sh, the read guard, the static settings, the harness login alerts) and the checksums"
+    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts) and the checksums"
     sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
     for k in sorted(set(sa) | set(sb)):
         x, y = sa.get(k), sb.get(k)
@@ -6230,7 +6275,7 @@ for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("
         bad.append(f"{tag}: {k[0]}/{k[1]} differs{'' if x is not None and y is not None else ' (on one side only)'}")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("multiple accounts: prod renders HARNESS_PROVIDER_ACCOUNTS main+second, the default none, bad lists fail the render; the render is " + ref + "'s but for those")
+print("multiple accounts: prod renders HARNESS_PROVIDER_ACCOUNTS main+second and no HARNESS_ACCOUNT_SWITCH, the default main alone, bad lists and bad switches fail the render, an API switch renders and naila reads it; the sidecar has LOGIN_ACCOUNTS and LOGIN_ACCOUNT_DIR and the three rules follow the active account; the render is " + ref + "'s but for those")
 PY
 
 # Account switch Task 7: harness-start prepares every listed Claude account with the image's account-dir command (naila Task

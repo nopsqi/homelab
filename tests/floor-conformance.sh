@@ -58,7 +58,11 @@
 #    account's path and by the store's, asking the core once each, and nothing else under the accounts home (another
 #    account's path to the same file, another session's, the login, a `..` climb, a link out, the folder itself, a wildcard
 #    before the accounts home ends, a search above it); and with no, an empty, a relative or a dotted --accounts-root every call
-#    is denied, an ordinary vault read included;
+#    is denied, an ordinary vault read included. Account switch Task 7: naila Task 4's accounts settings file cases (A21 to A24,
+#    A27) are hook cases too; homelab-only, the read guard as rendered refuses the file's temp copy (accounts.json.tmp-9-1), its
+#    moved-aside copy (accounts.json.bad-1) and a grep of the accounts home for `active`; and the static settings
+#    (harness-settings.json) deny Read, Edit and Write of //home/claude/.claude-accounts/accounts.json, each right after its
+#    tool's accounts transcripts line, and hold every entry of naila's built FLOOR_DENY;
 #  - security review I1, piece 2b: the read, write and docs hooks run with --core-reads <a stub core> right after
 #    --private-root (the stub, core-stub.mjs below, answers by the run token it is sent; every case runs with one it allows),
 #    and each case that a hook lets through must have asked it exactly once, POST /core-reads as JSON with no bearer, body
@@ -593,13 +597,16 @@ if (!existsSync(accFile)) bad(`no accounts cases at ${accFile}: naila predates m
 else {
   const { policyFor } = await import(join(dist, 'floor/policy.js'))
   const { grantDocs } = await import(join(dist, 'floor/docs-grant.js'))
-  const { NOT_AVAILABLE } = await import(join(dist, 'capabilities.js'))
+  const { NOT_AVAILABLE, FLOOR_DENY } = await import(join(dist, 'capabilities.js'))
   const { decidePath, expandHome, patternRefusal, privateSearchRefusal, searchRootOf, ACCOUNTS_REFUSAL } = await import(join(dist, 'floor/paths.js'))
   if (typeof ACCOUNTS_REFUSAL !== 'string' || !ACCOUNTS_REFUSAL) { bad(`naila's built ${dist}/floor/paths.js has no ACCOUNTS_REFUSAL: build naila first`); process.exit(1) }
   const A = JSON.parse(readFileSync(accFile, 'utf8'))
-  const hooks = A.cases.filter((x) => x.claude.startsWith('hook:'))
+  const hooks = A.cases.filter((x) => x.claude.startsWith('hook:')), agreed = []
   // the hook cases are these, A16 the one allow, with its transcript
-  const wantHooks = ['A06:hook:read-guard:deny', 'A07:hook:read-guard:deny', 'A09:hook:read-guard:deny', 'A10:hook:read-guard:deny', 'A11:hook:read-guard:deny', 'A14:hook:docs-grant:deny', 'A16:hook:read-guard:allow']
+  const wantHooks = ['A06:hook:read-guard:deny', 'A07:hook:read-guard:deny', 'A09:hook:read-guard:deny', 'A10:hook:read-guard:deny', 'A11:hook:read-guard:deny', 'A14:hook:docs-grant:deny', 'A16:hook:read-guard:allow',
+    // account switch Task 7: the accounts settings file's temp and moved-aside copies, a grep of the accounts home, a glob of it
+    // from the home down and its conversion (naila Task 4): the existing --accounts-root wall and the docs grant refuse them
+    'A21:hook:read-guard:deny', 'A22:hook:read-guard:deny', 'A23:hook:read-guard:deny', 'A24:hook:read-guard:deny', 'A27:hook:docs-grant:deny']
   if (JSON.stringify(hooks.map((c) => `${c.id}:${c.claude}:${c.hook ?? c.expect}`).sort()) !== JSON.stringify(wantHooks)) bad(`${accFile}: the hook cases are ${JSON.stringify(hooks.map((c) => `${c.id}:${c.claude}:${c.hook ?? c.expect}`))}, want ${wantHooks.join(', ')}`)
   if (A.cases.filter((c) => c.transcript !== undefined).map((c) => c.id).join() !== 'A16') bad(`${accFile}: only A16 names a session (transcript)`)
   const portOf = async (c, p, i, cwd, session) => {
@@ -644,7 +651,9 @@ else {
     if (why) { bad(`${c.id} ${c.what}: ${hook} ${why}`); continue }
     if (want === 'deny' && theirs.reason === ACCOUNTS_REFUSAL && out(r)?.permissionDecisionReason !== ACCOUNTS_REFUSAL) { bad(`${c.id} ${c.what}: ${hook} says ${JSON.stringify(out(r)?.permissionDecisionReason)}, the port ${JSON.stringify(ACCOUNTS_REFUSAL)}`); continue }
     aagree++
+    agreed.push(`${c.id} ${hook} ${mine}`)
   }
+  console.log(`accounts hook cases agreeing through the chart's hooks: ${agreed.join(', ')}`)
   // Homelab only: the read guard's accounts wall and its one opening, in a temp home h standing in for /home/claude (as the
   // private cases' copy of the guard: /home may be a link on the machine running this, and the guard judges real paths). The
   // accounts home h/.claude-accounts holds `second` and `other`, each one's `projects` a link to h/.claude/projects (the
@@ -700,6 +709,12 @@ else {
     check('a glob with a wildcard before the accounts home\'s name ends', 'Glob', { pattern: `${h}/.claude-acc*/**` }, own, 'deny')
     check('a glob of every account\'s login', 'Glob', { path: AH, pattern: '*/.credentials.json' }, own, 'deny')
     check('a grep rooted above the accounts home', 'Grep', { pattern: 'accessToken', path: h }, own, 'deny')
+    // account switch Task 7: the accounts settings file's temp copy (written before it is renamed in place), its moved-aside
+    // copy of a broken file, and a grep of the accounts home for the active account
+    for (const f of ['accounts.json', 'accounts.json.tmp-9-1', 'accounts.json.bad-1']) writeFileSync(`${AH}/${f}`, '{"version":1}\n')
+    check('the accounts settings file\'s temp copy', ...read(`${AH}/accounts.json.tmp-9-1`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('the accounts settings file\'s moved-aside copy', ...read(`${AH}/accounts.json.bad-1`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    check('a grep of the accounts home for the active account', 'Grep', { pattern: 'active', path: AH }, own, 'deny')
     // no usable --accounts-root: every call is denied, its own tool-results and an ordinary vault read included
     const vaultRead = read(join(root, 'Daily', 'note.md'))
     check('an ordinary vault read (with --accounts-root)', ...vaultRead, own, 'allow')
@@ -710,6 +725,22 @@ else {
       check(`its own tool-results by the store's path, with ${how}`, ...read(`${H}/projects/P/S/tool-results/x`), own, 'deny', acc)
       check(`an ordinary vault read, with ${how}`, ...vaultRead, own, 'deny', acc)
     }
+  }
+  // Account switch Task 7: the static settings (harness-settings.json) deny the accounts settings file, each tool's rule right
+  // after its tool's accounts transcripts line, and hold every entry of naila's built FLOOR_DENY
+  {
+    const deny = JSON.parse(readFileSync(join(FILES, 'harness-settings.json'), 'utf8')).permissions?.deny ?? []
+    for (const x of ['Read', 'Edit', 'Write']) {
+      an++
+      const rule = `${x}(//home/claude/.claude-accounts/accounts.json)`, i = deny.indexOf(`${x}(//home/claude/.claude-accounts/*/projects/**/*.jsonl)`)
+      if (deny.filter((r) => r === rule).length !== 1 || i < 0 || deny[i + 1] !== rule) bad(`harness-settings.json: the deny holds ${rule} ${deny.filter((r) => r === rule).length} times, want once, right after ${x}(//home/claude/.claude-accounts/*/projects/**/*.jsonl)`)
+      else aagree++
+    }
+    an++
+    const lack = FLOOR_DENY.filter((r) => !deny.includes(r))
+    if (!FLOOR_DENY.includes('Read(//home/claude/.claude-accounts/accounts.json)')) bad(`naila's built ${dist}/capabilities.js FLOOR_DENY has no accounts settings file rule: build naila first`)
+    else if (lack.length) bad(`harness-settings.json: the deny lacks naila's FLOOR_DENY entries ${JSON.stringify(lack)}`)
+    else aagree++
   }
 }
 console.log(`${aagree}/${an} accounts home cases agree (cases-accounts.json through the hook and the port, and the homelab-only wall)`)

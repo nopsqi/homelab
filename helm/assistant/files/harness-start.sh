@@ -16,11 +16,15 @@ export NPM_CONFIG_PREFIX=$HOME/.npm-global PATH=$HOME/.npm-global/bin:$PATH
 C=$HOME/.claude
 MAIN=/naila/packages/harness/dist/main.js
 PREPARE=/naila/packages/harness/dist/providers/claude-code/prepare.js
+ACCOUNT_DIR=/naila/packages/harness/dist/providers/claude-code/account-dir.js
 die() { echo "harness-start: $*" >&2; exit 2; }
 case "${HARNESS_PHASE:-}" in test|real) ;; *) die "HARNESS_PHASE must be test or real, got '${HARNESS_PHASE:-}'" ;; esac
 [ -f "$MAIN" ] || die "$MAIN is missing: this naila image predates harness mode"
 # The worker spec (chart) and the claude-code adapter that writes the agent files from it (image) come together: roll back both.
 [ -f "$PREPARE" ] || die "$PREPARE is missing: this naila image predates the worker spec"
+# Each start prepares the extra Claude accounts with the image's account-dir command (prepare_accounts, below): the chart and
+# the image come together, so an image without it fails the start.
+[ -f "$ACCOUNT_DIR" ] || die "account-dir.js is missing: the image predates the account switch: deploy the image that ships with this chart, or roll both back (revert the promote merge)"
 [ -f /config/harness-workers.json ] || die "/config/harness-workers.json is missing: this chart predates the worker spec"
 # The roles config (harness-workers.json version 6, workers by plan: the planned restart's settings, restart, and the texts'
 # limit, texts, beside plan 7b's summary trigger; since pure-core phase 5 every role permanent or temporary, a temporary one
@@ -237,57 +241,26 @@ printf '%s' "$usage" | grep -qF -- '[--db ' || die "prepare.js predates workers 
 # No agent file holds a write credential: every one the image declares (WRITE_CREDENTIALS), enabled or not, whose value is in
 # the env (only the core keeps them).
 wcreds=$(node -e 'import(process.argv[1]).then((m) => { if (!Array.isArray(m.WRITE_CREDENTIALS) || !m.WRITE_CREDENTIALS.every((n) => typeof n === "string" && /^[A-Z][A-Z0-9_]*$/.test(n))) process.exit(2); console.log(m.WRITE_CREDENTIALS.join(" ")) }, (e) => { console.error(String(e?.message ?? e)); process.exit(2) })' "$SERVICES_JS") || die "could not read WRITE_CREDENTIALS from $SERVICES_JS"
-# Multi-account: each further claude-subscription account (HARNESS_PROVIDER_ACCOUNTS, the ids after the first, which is ~/.claude
-# itself) has its own config dir ~/.claude-accounts/<id> (0700, this uid), where its login (.credentials.json, written by the login
-# page, never here) and its own .claude.json state live. Every start copies account 1's static layer into it (agents/ replaced,
-# settings.json; both compared byte for byte), links its projects to account 1's session store, so a session resumes on whichever
-# account answers (the core's credentialStatus checks exactly these four), and merges .claude.json: its own keys (oauthAccount,
-# userID) stay, and onboarding, the trusted dirs and the MCP servers are account 1's (a dir with no .claude.json gets no user-scope
-# MCP servers). An id the core would refuse is refused here too.
-# A failure in one account's files (a half-written .claude.json, a failed copy, a symlinked dir) never stops the start: that
-# account is logged loudly and left incomplete, which the core reads as unusable (credentialStatus), and account 1 and the other
-# accounts go on. Only a bad table or a static layer that differs from account 1's after a good copy (the chart as a whole) die.
-# .claude.json: its own keys stay, but projects and mcpServers are replaced on every start with account 1's. It is written to a
-# temp file in the account dir (0600) and renamed over, so a kill never loses oauthAccount and a planted symlink is replaced, not
-# written through; a malformed one is moved aside to .claude.json.bad-<epoch> (0600) and rebuilt fresh.
-prepare_account() {
-  local id=$1 A=$HOME/.claude-accounts/$1
-  if [ -L "$A" ]; then echo "harness-start: account $id: $A is a symlink: skipped, left incomplete" >&2; return 1; fi
-  mkdir -p -m 0700 "$A" && chmod 0700 "$A" || { echo "harness-start: account $id: its dir could not be made: left incomplete" >&2; return 1; }
-  rm -rf "$A/agents" && cp -R "$C/agents" "$A/agents" || { echo "harness-start: account $id: its agents could not be copied: left incomplete" >&2; return 1; }
-  rm -f "$A/settings.json" && cp "$C/settings.json" "$A/settings.json" || { echo "harness-start: account $id: its settings.json could not be copied: left incomplete" >&2; return 1; }
-  diff -rq "$C/agents" "$A/agents" >/dev/null && cmp -s "$C/settings.json" "$A/settings.json" || die "account $id: its static layer differs from account 1's"
-  if [ -d "$A/projects" ] && [ ! -L "$A/projects" ]; then echo "harness-start: account $id: its own sessions are replaced by the shared store"; rm -rf "$A/projects" || true; fi
-  { mkdir -p "$C/projects" && ln -sfn "$C/projects" "$A/projects"; } || { echo "harness-start: account $id: its projects link could not be made: left incomplete" >&2; return 1; }
-  node -e '
-const fs = require("fs"), [one, f, id] = process.argv.slice(1), o = JSON.parse(fs.readFileSync(one, "utf8"))
-let c = {}
-const st = fs.lstatSync(f, { throwIfNoEntry: false })
-if (st?.isSymbolicLink()) console.error(`harness-start: account ${id}: its .claude.json was a symlink: replaced, not written through`)
-else if (st) {
-  try { c = JSON.parse(fs.readFileSync(f, "utf8")); if (c === null || typeof c !== "object" || Array.isArray(c)) throw new Error("not an object") }
-  catch { const bad = `${f}.bad-${Math.floor(Date.now() / 1000)}`; fs.renameSync(f, bad); fs.chmodSync(bad, 0o600); c = {}; console.error(`harness-start: account ${id}: its .claude.json was malformed: moved to ${bad}, rebuilt fresh`) }
-}
-c.hasCompletedOnboarding = true
-c.projects = o.projects ?? {}
-c.mcpServers = o.mcpServers ?? {}
-const tmp = `${f}.tmp-${process.pid}`
-fs.writeFileSync(tmp, JSON.stringify(c, null, 2), { mode: 0o600, flag: "wx" })
-fs.renameSync(tmp, f)' "$C/.claude.json" "$A/.claude.json" "$id" || { echo "harness-start: account $id: its .claude.json could not be merged: left incomplete" >&2; rm -f "$A/.claude.json.tmp-"*; return 1; }
-}
+# Multi-account: every claude-subscription account the accounts settings file lists (~/.claude-accounts/accounts.json, which
+# the login page writes; before it exists, the seed HARNESS_PROVIDER_ACCOUNTS) after the first (account 1, ~/.claude itself)
+# has its own config dir ~/.claude-accounts/<id> (0700, this uid), where its login (.credentials.json, written by the login
+# page, never here) and its own .claude.json state live. Since the account switch the image's account-dir command prepares
+# them (ACCOUNT_DIR prepare-all; the login page runs the same command after a login and to remove an account, so the two
+# can't drift): it copies account 1's static layer into each dir (agents/ replaced, settings.json; both compared with account
+# 1's), links its projects to account 1's session store, so a session resumes on whichever account answers (the core's
+# credentialStatus checks exactly these four), and merges .claude.json (its own keys, oauthAccount and userID, stay;
+# onboarding, the trusted dirs and the MCP servers are account 1's), never writing through a link. A failure in one account's
+# files never stops the start: the command logs it, leaves that account incomplete, which the core reads as unusable, and
+# goes on with the others (exit 0). Only a static layer that differs from account 1's after a good copy (exit 3: the chart as
+# a whole) and an unusable accounts list (a bad seed, exit 2, or any other failure of the command) die.
 prepare_accounts() {
-  local ids id
-  ids=$(node -e '
-const raw = process.env.HARNESS_PROVIDER_ACCOUNTS || "{}"
-let a
-try { a = JSON.parse(raw)["claude-subscription"] ?? [] } catch { console.error("harness-start: HARNESS_PROVIDER_ACCOUNTS is not JSON"); process.exit(2) }
-if (!Array.isArray(a) || a.length > 4 || !a.every((i) => typeof i === "string" && /^[a-z][a-z0-9]{0,15}$/.test(i)) || new Set(a).size !== a.length) { console.error("harness-start: HARNESS_PROVIDER_ACCOUNTS: claude-subscription must list 1 to 4 distinct ids ^[a-z][a-z0-9]{0,15}$"); process.exit(2) }
-console.log(a.slice(1).join(" "))') || die "HARNESS_PROVIDER_ACCOUNTS is not usable (its reason is above)"
-  [ -n "$ids" ] || return 0
-  if [ -L "$HOME/.claude-accounts" ]; then echo "harness-start: $HOME/.claude-accounts is a symlink: every extra account skipped, left incomplete" >&2; return 0; fi
-  { mkdir -p -m 0700 "$HOME/.claude-accounts" && chmod 0700 "$HOME/.claude-accounts"; } || { echo "harness-start: $HOME/.claude-accounts could not be made: every extra account skipped, left incomplete" >&2; return 0; }
-  for id in $ids; do prepare_account "$id" || true; done
-  return 0
+  local rc=0
+  node "$ACCOUNT_DIR" prepare-all --home "$HOME" || rc=$?
+  case $rc in
+    0) ;;
+    3) die "an account's static layer differs from account 1's" ;;
+    *) die "the accounts list is not usable (its reason is above)" ;;
+  esac
 }
 prepare_runs() {
   local out note=()

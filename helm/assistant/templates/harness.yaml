@@ -131,21 +131,35 @@
 {{- if not (has $h.phase (list "test" "real")) }}{{ fail (printf "harness.phase must be test or real, got %q" $h.phase) }}{{ end }}
 {{- if not .Values.claude.enabled }}{{ fail "harness.enabled needs claude.enabled: the harness pod reads the assistant-claude ConfigMap" }}{{ end }}
 {{- /* The providers' accounts (harness.providerAccounts, multi-account): per provider (claude-subscription or anthropic-api) its
-       ids in failover order, 1 to 4, each ^[a-z][a-z0-9]{0,15}$ and none twice (naila providers/accounts.ts parseProviderAccounts
-       refuses the same at start). The core gets them as HARNESS_PROVIDER_ACCOUNTS (compact JSON), only when any is declared. */}}
+       ids in failover order, 1 to 10, each ^[a-z][a-z0-9]{0,15}$ and none twice (naila providers/accounts.ts parseProviderAccounts
+       refuses the same at start). The core gets them as HARNESS_PROVIDER_ACCOUNTS (compact JSON), always with claude-subscription
+       (its list is the login page's seed: the accounts file is the source of truth once it exists). */}}
 {{- $pa := $h.providerAccounts | default dict }}
 {{- if not (kindIs "map" $pa) }}{{ fail "harness.providerAccounts: must be a map of provider to its list of account ids" }}{{ end }}
 {{- range $prov, $ids := $pa }}
 {{- if not (has $prov (list "claude-subscription" "anthropic-api")) }}{{ fail (printf "harness.providerAccounts: unknown provider %q (claude-subscription or anthropic-api)" $prov) }}{{ end }}
 {{- if not (kindIs "slice" $ids) }}{{ fail (printf "harness.providerAccounts: %s must be a list of account ids" $prov) }}{{ end }}
-{{- if or (lt (len $ids) 1) (gt (len $ids) 4) }}{{ fail (printf "harness.providerAccounts: %s lists %d accounts, want 1 to 4" $prov (len $ids)) }}{{ end }}
+{{- if or (lt (len $ids) 1) (gt (len $ids) 10) }}{{ fail (printf "harness.providerAccounts: %s lists %d accounts, want 1 to 10" $prov (len $ids)) }}{{ end }}
 {{- if ne (len (uniq $ids)) (len $ids) }}{{ fail (printf "harness.providerAccounts: %s lists an account id twice" $prov) }}{{ end }}
 {{- range $ids }}
 {{- if not (and (kindIs "string" .) (regexMatch "^[a-z][a-z0-9]{0,15}$" .)) }}{{ fail (printf "harness.providerAccounts: %s has the account id %v, want ^[a-z][a-z0-9]{0,15}$" $prov .) }}{{ end }}
 {{- end }}
 {{- end }}
 {{- /* The Claude accounts, one list for the core's accounts and the login sidecar's LOGIN_ACCOUNTS (the first is account 1). */}}
-{{- $csa := index $pa "claude-subscription" | default list }}
+{{- $csa := index $pa "claude-subscription" | default (list "main") }}
+{{- $pae := deepCopy $pa }}
+{{- $_ := set $pae "claude-subscription" $csa }}
+{{- /* harness.accountSwitch (account switch): per API provider its active account and automatic-backup switch, the core's
+       HARNESS_ACCOUNT_SWITCH (naila seedSettings refuses the same at start). A claude-subscription's is set on the login page. */}}
+{{- $sw := $h.accountSwitch | default dict }}
+{{- if not (kindIs "map" $sw) }}{{ fail "harness.accountSwitch: must be a map of provider to its active account and backup switch" }}{{ end }}
+{{- range $prov, $e := $sw }}
+{{- if eq $prov "claude-subscription" }}{{ fail "harness.accountSwitch: claude-subscription is set on the login page, not in the chart" }}{{ end }}
+{{- if not (hasKey $pa $prov) }}{{ fail (printf "harness.accountSwitch: %s has no accounts in harness.providerAccounts" $prov) }}{{ end }}
+{{- if not (kindIs "map" $e) }}{{ fail (printf "harness.accountSwitch: %s must be { active: <id>, backup: true|false }" $prov) }}{{ end }}
+{{- if not (has $e.active (index $pa $prov)) }}{{ fail (printf "harness.accountSwitch: %s's active account is not one of its providerAccounts" $prov) }}{{ end }}
+{{- if not (kindIs "bool" $e.backup) }}{{ fail (printf "harness.accountSwitch: %s's backup must be true or false" $prov) }}{{ end }}
+{{- end }}
 {{- /* The services the core enables (harness.services, pure-core phase 3): each enabled one is an entry of HARNESS_SERVICES
        with its writeCredentials, [] included (naila services/config.ts parseServicesConfig: no other key, the lists exactly
        the image's). Every listed service, enabled or not, needs a boolean enabled and a writeCredentials list of
@@ -642,8 +656,9 @@ spec:
             - { name: HARNESS_DESK_ROOT, value: {{ $desk }} }   # file actions: the desk (files-desk), read-only here; the files sidecar writes it
             - { name: FILES_TOKEN_FILE, value: /run/files-token/token }   # the files sidecar's bearer
             - { name: FILES_SOCKET, value: /run/files-sock/files.sock }   # where the core reaches the files sidecar
-            {{- if $pa }}
-            - { name: HARNESS_PROVIDER_ACCOUNTS, value: {{ toJson $pa | quote }} }   # per provider its accounts in failover order; harness-start.sh prepares each extra Claude account's dir
+            - { name: HARNESS_PROVIDER_ACCOUNTS, value: {{ toJson $pae | quote }} }   # per provider its accounts (claude-subscription's are the login page's seed); harness-start.sh prepares each extra Claude account's dir
+            {{- if $sw }}
+            - { name: HARNESS_ACCOUNT_SWITCH, value: {{ toJson $sw | quote }} }   # an API provider's active account and backup switch
             {{- end }}
             - { name: PROVIDER_KEYS_DIR, value: /run/provider-keys }    # the API providers' keys, one file each; none: that provider can't run
             - { name: HARNESS_HANDBOOKS_BASE, value: /config/handbooks }   # the handbooks' Git base (workers by plan call 14): the core and prepare.js read it
@@ -797,9 +812,8 @@ spec:
             - { name: HOME, value: /home/claude }
             - { name: BASE_PATH, value: /harness }
             - { name: POD_ROLE, value: harness }
-            {{- if $csa }}
-            - { name: LOGIN_ACCOUNTS, value: {{ join "," $csa | quote }} }   # the Claude accounts, account 1 first; the home volume it mounts holds .claude-accounts
-            {{- end }}
+            - { name: LOGIN_ACCOUNTS, value: {{ join "," $csa | quote }} }   # the seed of the login page's accounts file (the file wins once it exists); the home volume it mounts holds .claude-accounts
+            - { name: LOGIN_ACCOUNT_DIR, value: /naila/packages/harness/dist/providers/claude-code/account-dir.js }   # the image's account-dir command: the page's add and remove
             - { name: RESTART_MATCH, value: harness/dist/main.js }
             - { name: ACCESS_TEAM, value: {{ .Values.login.accessTeam | quote }} }
             - { name: ACCESS_AUD, value: {{ required "harness.enabled needs login.accessAud (the naila.nopsqi.dev Access app)" .Values.login.accessAud | quote }} }
@@ -891,8 +905,9 @@ spec:
 # sidecar's pod="harness" arrives as exported_pod). In this job, naila_remote_control_up is the core process (the
 # sidecar finds it by RESTART_MATCH). No token-expiry rule: no long-running claude process renews the token in this pod,
 # only the runs do, so an idle pod's token is expired as a matter of course; NailaHarnessLoggedOut covers a dead login.
-# Multi-account (call 12): account 1 logged out stays critical (the workers can't answer); another account logged out is a
-# warning of its own (NailaHarnessAccountLoggedOut, only with more than one Claude account): failover to it is gone.
+# Account switch (call 13): the ACTIVE account logged out is critical (the workers can't answer); any other account logged out
+# is a warning of its own (NailaHarnessAccountLoggedOut): naila can't switch or fail over to it. The login sidecar's
+# naila_claude_account_active marks the active one.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata: { name: assistant-harness-login, labels: { release: monitoring } }
@@ -901,21 +916,19 @@ spec:
     - name: naila-harness
       rules:
         - alert: NailaHarnessLoggedOut
-          expr: naila_claude_logged_in{job="assistant-harness-login"{{ if gt (len $csa) 1 }},account="{{ first $csa }}"{{ end }}} == 0
+          expr: naila_claude_logged_in{job="assistant-harness-login"} == 0 and on (account) naila_claude_account_active{job="assistant-harness-login"} == 1
           for: 10m
           labels: { severity: critical }
           annotations:
             summary: "The harness pod's Claude Code is logged out"
             description: "The workers can't answer. Log in again at https://naila.nopsqi.dev/harness"
-        {{- if gt (len $csa) 1 }}
         - alert: NailaHarnessAccountLoggedOut
-          expr: naila_claude_logged_in{job="assistant-harness-login",account!="{{ first $csa }}"} == 0
+          expr: naila_claude_logged_in{job="assistant-harness-login"} == 0 unless on (account) naila_claude_account_active{job="assistant-harness-login"} == 1
           for: 10m
           labels: { severity: warning }
           annotations:
             summary: "Claude account {{ "{{" }} $labels.account {{ "}}" }} of the harness pod is logged out"
-            description: "Naila can't fail over to it. Log it in at https://naila.nopsqi.dev/harness"
-        {{- end }}
+            description: "Naila can't switch or fail over to it. Log it in at https://naila.nopsqi.dev/harness"
         - alert: NailaHarnessDown
           expr: naila_remote_control_up{job="assistant-harness-login"} == 0
           for: 10m
@@ -924,7 +937,7 @@ spec:
             summary: "The harness core is not running"
             description: "The login sidecar of the harness pod finds no harness core process (not logged in yet, or crash-looping): check https://naila.nopsqi.dev/harness and `kubectl -n {{ .Release.Namespace }} logs deploy/assistant-harness -c harness`."
         - alert: NailaHarnessLoginMetricsMissing
-          expr: absent(naila_claude_logged_in{job="assistant-harness-login"})
+          expr: absent(naila_claude_logged_in{job="assistant-harness-login"}) or absent(naila_claude_account_active{job="assistant-harness-login"})
           for: 15m
           labels: { severity: warning }
           annotations:

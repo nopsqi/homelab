@@ -3463,13 +3463,14 @@ for ph, now_, then_ in (("test", test, srt), ("real", real, srr)):
     ind_ = at_[0][:len(at_[0]) - len(at_[0].lstrip())]
     t_ = t_.replace(at_[0], at_[0] + "".join(f'{ind_}"{x}(//run/{f_}/**)",\n' for f_ in ("files-token", "files-sock") for x in ("Read", "Edit", "Write")))
     # multi-account Task 8: and the static deny's account lines, each tool's five after its .claude/projects line and the accounts home's Edit and Write after
-    # Write(//home/claude/.claude/**) (the floor's, naila Task 7)
+    # Write(//home/claude/.claude/**) (the floor's, naila Task 7); account switch Task 7: and each tool's accounts settings file
+    # line after its five (naila Task 4)
     AH_ = "//home/claude/.claude-accounts"
     for x_ in ("Read", "Edit", "Write"):
         k_ = f'      "{x_}(//home/claude/.claude/projects/**/*.jsonl)",\n'
         if t_.count(k_) < 1: bad.append(f"{tag}: the ref's settings have no {x_} projects deny ({ph} phase)"); continue
         i_ = t_.rindex(k_) + len(k_)   # the harness file's line is the last (the RC settings carry the same deny first)
-        t_ = t_[:i_] + "".join(f'      "{x_}({AH_}/*/{f_})",\n' for f_ in (".credentials.json", "agents/**", "settings.json", ".claude.json", "projects/**/*.jsonl")) + t_[i_:]
+        t_ = t_[:i_] + "".join(f'      "{x_}({AH_}/*/{f_})",\n' for f_ in (".credentials.json", "agents/**", "settings.json", ".claude.json", "projects/**/*.jsonl")) + f'      "{x_}({AH_}/accounts.json)",\n' + t_[i_:]
     k_ = '      "Write(//home/claude/.claude/**)",\n'
     if t_.count(k_) != 1: bad.append(f"{tag}: the ref's settings have {t_.count(k_)} Write(.claude/**) denies ({ph} phase)")
     else: t_ = t_.replace(k_, k_ + f'      "Edit({AH_}/**)",\n      "Write({AH_}/**)",\n')
@@ -6135,14 +6136,11 @@ print("workers by plan: roles spec 6 with restart and texts" + (" (naila's parse
       f"the render is {ref}'s but for those")
 PY
 
-# Multiple accounts Task 9: harness.providerAccounts, the core's env HARNESS_PROVIDER_ACCOUNTS and harness-start's prepare_accounts:
+# Multiple accounts Task 9: harness.providerAccounts and the core's env HARNESS_PROVIDER_ACCOUNTS (harness-start's
+# prepare_accounts: account switch Task 7's section below):
 #  - prod renders HARNESS_PROVIDER_ACCOUNTS={"claude-subscription":["main","second"]} on the harness container, and the default
 #    (no accounts) none; each of an unknown provider, an empty list, an uppercase id, a repeated id, a dashed id and five ids
 #    fails the render saying harness.providerAccounts; naila's built parseProviderAccounts reads the rendered value;
-#  - prepare_accounts, run as rendered (real node, a temp HOME) for account second, whose .claude.json holds an oauthAccount and
-#    whose projects is a real dir: its oauthAccount stays, hasCompletedOnboarding is true, projects and mcpServers are account
-#    1's, agents/ and settings.json are byte-equal, projects is a symlink to account 1's store, the dir is 0700, a login file
-#    stays; a second prepare repeats it; one account alone prepares nothing; a bad id refuses;
 #  - the prod, test-phase and staging renders differ from <git-ref>'s only in this plan's lists (HARNESS_PROVIDER_ACCOUNTS,
 #    harness-start.sh, the read guard and the static settings Task 8 changed) and the checksums.
 python3 - "$ref" "$tmp/prod.yaml" "$tmp/prod-ref.yaml" "$tmp/new.yaml" "$tmp/old-harness.yaml" "$tmp/staging.yaml" "$tmp/staging-ref.yaml" <<'PY'
@@ -6177,82 +6175,7 @@ if os.path.isfile(f"{DIST}/providers/accounts.js"):
     q = subprocess.run(["node", "--input-type=module", "-e", JS, DIST, WANT], capture_output=True, text=True)
     if q.returncode != 0 or json.loads(q.stdout or "null") != json.loads(WANT): bad.append(f"{tag}: naila's parseProviderAccounts reads the rendered value as {(q.stdout or q.stderr).strip()[-200:]!r}")
 else: print("NOTICE: NAILA_WORKTREE has no built dist: parseProviderAccounts was not run on the rendered accounts")
-# prepare_accounts, as rendered
-sh = prod[HC]["data"]["harness-start.sh"].split("\n")
-st = [i for i, l in enumerate(sh) if l == "prepare_account() {"]
-pa_ = [i for i, l in enumerate(sh) if l == "prepare_accounts() {"]
-en = [j for j in range(pa_[0], len(sh)) if sh[j] == "}"][:1] if len(st) == 1 and len(pa_) == 1 else []
-tag = "prepare_accounts"
-if len(st) != 1 or not en: bad.append(f"{tag}: harness-start.sh holds {len(st)} prepare_accounts functions, want one")
-elif "  prepare_accounts" not in sh[sh.index("prepare_runs() {"):]: bad.append(f"{tag}: prepare_runs does not call it")
-else:
-    fn = "\n".join(sh[st[0]:en[0] + 1])
-    if sh[sh.index("prepare_runs() {"):].index("  prepare_accounts") > [i for i, l in enumerate(sh[sh.index("prepare_runs() {"):]) if l == "}"][0]: bad.append(f"{tag}: prepare_accounts is not called inside prepare_runs")
-    def run(home, accounts, extra=""):
-        script = f'set -eu\ndie() {{ echo "harness-start: $*" >&2; exit 2; }}\nC=$HOME/.claude\n{fn}\nprepare_accounts\n{extra}'
-        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={"PATH": os.environ["PATH"], "HOME": home, "HARNESS_PROVIDER_ACCOUNTS": accounts})
-    d = tempfile.mkdtemp()
-    try:
-        C = f"{d}/.claude"; A = f"{d}/.claude-accounts/second"
-        os.makedirs(f"{C}/agents"); os.makedirs(f"{C}/projects/p"); os.makedirs(f"{A}/projects/q")
-        open(f"{C}/agents/naila.md", "w").write("---\nname: naila\n---\nbody\n"); open(f"{C}/settings.json", "w").write('{"permissions":{"deny":["Bash"]}}\n')
-        open(f"{C}/projects/p/s.jsonl", "w").write("{}\n"); open(f"{A}/projects/q/own.jsonl", "w").write("{}\n")
-        os.makedirs(f"{A}/agents"); open(f"{A}/agents/stale.md", "w").write("old\n"); open(f"{A}/.credentials.json", "w").write("{}")   # a placeholder: no secret
-        json.dump({"projects": {"/h/work/naila": {"hasTrustDialogAccepted": True}}, "mcpServers": {"docs": {"type": "http", "url": "http://x/mcp"}}, "userID": "u1"}, open(f"{C}/.claude.json", "w"))
-        json.dump({"oauthAccount": {"emailAddress": "b@example.test"}, "userID": "u2", "projects": {"/old": {}}, "mcpServers": {"gone": {}}}, open(f"{A}/.claude.json", "w"))
-        accts = '{"claude-subscription":["main","second"]}'
-        for round_ in (1, 2):
-            r = run(d, accts)
-            if r.returncode != 0: bad.append(f"{tag}: round {round_} exit {r.returncode}: {r.stderr.strip()[-200:]!r}"); break
-            replaced = "account second: its own sessions are replaced by the shared store" in r.stdout
-            if replaced != (round_ == 1): bad.append(f"{tag}: round {round_}: the replaced-sessions line is {'there' if replaced else 'missing'}")
-            c = json.load(open(f"{A}/.claude.json"))
-            if c.get("oauthAccount") != {"emailAddress": "b@example.test"} or c.get("userID") != "u2": bad.append(f"{tag}: round {round_}: its own oauthAccount or userID changed: {sorted(c)}")
-            if c.get("hasCompletedOnboarding") is not True: bad.append(f"{tag}: round {round_}: hasCompletedOnboarding is not true")
-            o = json.load(open(f"{C}/.claude.json"))
-            if c.get("projects") != o["projects"] or c.get("mcpServers") != o["mcpServers"]: bad.append(f"{tag}: round {round_}: projects or mcpServers are not account 1's")
-            if open(f"{A}/settings.json").read() != open(f"{C}/settings.json").read() or sorted(os.listdir(f"{A}/agents")) != ["naila.md"] or open(f"{A}/agents/naila.md").read() != open(f"{C}/agents/naila.md").read(): bad.append(f"{tag}: round {round_}: agents/ or settings.json is not account 1's byte for byte")
-            if not os.path.islink(f"{A}/projects") or os.path.realpath(f"{A}/projects") != os.path.realpath(f"{C}/projects"): bad.append(f"{tag}: round {round_}: projects is no link to account 1's store")
-            if not os.path.isfile(f"{A}/projects/p/s.jsonl"): bad.append(f"{tag}: round {round_}: the shared store is not readable through the link")
-            if stat.S_IMODE(os.stat(A).st_mode) != 0o700 or stat.S_IMODE(os.stat(f"{d}/.claude-accounts").st_mode) != 0o700: bad.append(f"{tag}: round {round_}: the account dirs are not 0700")
-            if stat.S_IMODE(os.stat(f"{A}/.claude.json").st_mode) != 0o600: bad.append(f"{tag}: round {round_}: its .claude.json is not 0600")
-            if not os.path.isfile(f"{A}/.credentials.json"): bad.append(f"{tag}: round {round_}: its login file is gone")
-        if os.path.exists(f"{C}/projects/q"): bad.append(f"{tag}: its own sessions leaked into the shared store")
-        # a dir with no .claude.json of its own gets the merge too, and account 1 alone prepares nothing
-        shutil.rmtree(f"{d}/.claude-accounts"); r = run(d, '{"claude-subscription":["main"]}')
-        if r.returncode != 0 or os.path.exists(f"{d}/.claude-accounts"): bad.append(f"{tag}: one account alone: exit {r.returncode}, accounts home {'exists' if os.path.exists(f'{d}/.claude-accounts') else 'absent'}")
-        r = run(d, accts)
-        if r.returncode != 0 or json.load(open(f"{A}/.claude.json")).get("mcpServers") != o["mcpServers"]: bad.append(f"{tag}: a new dir: exit {r.returncode}, {r.stderr.strip()[-160:]!r}")
-        r = run(d, '{"claude-subscription":["main","Bad"]}')
-        if r.returncode != 2: bad.append(f"{tag}: a bad id: exit {r.returncode}, want 2")
-        os.remove(f"{C}/settings.json"); r = run(d, accts)
-        if r.returncode != 0 or "left incomplete" not in r.stderr: bad.append(f"{tag}: a missing account 1 settings.json: exit {r.returncode}, {r.stderr.strip()[-160:]!r}, want a loud non-fatal line")
-        open(f"{C}/settings.json", "w").write('{"permissions":{"deny":["Bash"]}}\n')
-        # per-account failures are non-fatal: a malformed .claude.json is moved aside (0600) and rebuilt, the other account and account 1 go on
-        A3 = f"{d}/.claude-accounts/third"; os.makedirs(A3, exist_ok=True)
-        open(f"{A}/.claude.json", "w").write('{"oauthAccount": {"emai')
-        snap = {f: open(f"{C}/{f}", "rb").read() for f in ("settings.json", ".claude.json", "agents/naila.md")}
-        r = run(d, '{"claude-subscription":["main","second","third"]}')
-        bads = [n for n in os.listdir(A) if n.startswith(".claude.json.bad-")]
-        if r.returncode != 0 or len(bads) != 1 or open(f"{A}/{bads[0]}").read() != '{"oauthAccount": {"emai' or stat.S_IMODE(os.stat(f"{A}/{bads[0]}").st_mode) != 0o600 or "malformed" not in r.stderr: bad.append(f"{tag}: a malformed .claude.json: exit {r.returncode}, aside {bads}, {r.stderr.strip()[-200:]!r}")
-        if json.load(open(f"{A}/.claude.json")).get("hasCompletedOnboarding") is not True or not os.path.isfile(f"{A3}/.claude.json"): bad.append(f"{tag}: a malformed .claude.json: the account was not rebuilt, or the third was not prepared")
-        if snap != {f: open(f"{C}/{f}", "rb").read() for f in snap}: bad.append(f"{tag}: account 1's files changed")
-        if [n for n in os.listdir(A) if ".tmp-" in n]: bad.append(f"{tag}: a temp file is left in the account dir")
-        # a symlinked settings.json and .claude.json: nothing is written through the link
-        tgt = f"{d}/victim"; open(tgt, "w").write("keep")
-        for n in ("settings.json", ".claude.json"):
-            os.remove(f"{A}/{n}"); os.symlink(tgt, f"{A}/{n}")
-        r = run(d, accts)
-        if r.returncode != 0 or open(tgt).read() != "keep": bad.append(f"{tag}: a symlinked settings.json or .claude.json: exit {r.returncode}, the target holds {open(tgt).read()!r}")
-        if any(os.path.islink(f"{A}/{n}") for n in ("settings.json", ".claude.json")) or open(f"{A}/settings.json").read() != open(f"{C}/settings.json").read(): bad.append(f"{tag}: the symlinks were not replaced by the real files")
-        # a symlinked account dir is skipped loudly, the next one goes on; a symlinked accounts home skips them all; neither is fatal
-        shutil.rmtree(A3); os.rename(A, f"{d}/moved"); os.symlink(f"{d}/moved", A)
-        r = run(d, '{"claude-subscription":["main","second","third"]}')
-        if r.returncode != 0 or "is a symlink" not in r.stderr or not os.path.isfile(f"{A3}/.claude.json"): bad.append(f"{tag}: a symlinked account dir: exit {r.returncode}, {r.stderr.strip()[-200:]!r}")
-        os.rename(f"{d}/.claude-accounts", f"{d}/real-accounts"); os.symlink(f"{d}/real-accounts", f"{d}/.claude-accounts")
-        r = run(d, accts)
-        if r.returncode != 0 or "is a symlink" not in r.stderr: bad.append(f"{tag}: a symlinked accounts home: exit {r.returncode}, {r.stderr.strip()[-200:]!r}")
-    finally: shutil.rmtree(d)
+# prepare_accounts, as rendered: account switch Task 7's own section below (the image's account-dir command)
 # Multiple accounts Task 11: the login sidecar's LOGIN_ACCOUNTS and the alerts per account (call 12)
 tag = "login accounts"
 def login_env(r, name):
@@ -6307,5 +6230,89 @@ for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("
         bad.append(f"{tag}: {k[0]}/{k[1]} differs{'' if x is not None and y is not None else ' (on one side only)'}")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("multiple accounts: prod renders HARNESS_PROVIDER_ACCOUNTS main+second, the default none, bad lists fail the render; prepare_accounts copies the static layer, links the shared store and merges .claude.json without touching the login (twice, as rendered); the render is " + ref + "'s but for those")
+print("multiple accounts: prod renders HARNESS_PROVIDER_ACCOUNTS main+second, the default none, bad lists fail the render; the render is " + ref + "'s but for those")
+PY
+
+# Account switch Task 7: harness-start prepares every listed Claude account with the image's account-dir command (naila Task
+# 3's packages/harness/dist/providers/claude-code/account-dir.js, ACCOUNT_DIR) instead of its own prepare_account:
+#  - it declares ACCOUNT_DIR verbatim, and before prepare_runs dies with the image line when no file is there (the fail-closed
+#    pairing: an older image has no command); prepare_runs calls prepare_accounts;
+#  - prepare_accounts, run as rendered (real node, a temp HOME) against NAILA_WORKTREE's built account-dir.js, with an accounts
+#    file listing [main, second, third] over a seed of main alone: second and third are prepared (settings.json and agents/
+#    account 1's, projects a link to account 1's store, .claude.json merged, the dirs 0700), no dir is made for main and
+#    account 1's files are untouched; the command is run as `prepare-all --home $HOME`;
+#  - a stub command exiting 3 dies with "static layer differs", one exiting 2 or 1 with "not usable", each exit 2; one exiting
+#    0 goes on;
+#  - harness-start holds no prepare_account() function and no cp -R "$C/agents" any more (the copy is the command's).
+# Without a built dist, a NOTICE, and the stub cases alone.
+python3 - "$tmp/prod.yaml" <<'PY'
+import sys, yaml, json, os, re, subprocess, tempfile, shutil, stat, shlex
+prod = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(open(sys.argv[1])) if d}
+sh = prod[("ConfigMap", "assistant-harness")]["data"]["harness-start.sh"]
+L = sh.split("\n")
+bad = []
+tag = "account switch Task 7: prepare_accounts"
+AD = "ACCOUNT_DIR=/naila/packages/harness/dist/providers/claude-code/account-dir.js"
+CHECK = '[ -f "$ACCOUNT_DIR" ] || die "account-dir.js is missing: the image predates the account switch: deploy the image that ships with this chart, or roll both back (revert the promote merge)"'
+IMAGE_LINE = "harness-start: account-dir.js is missing: the image predates the account switch"
+if L.count(AD) != 1: bad.append(f"{tag}: harness-start.sh declares {AD!r} {L.count(AD)} times, want once")
+if L.count(CHECK) != 1: bad.append(f"{tag}: harness-start.sh checks for account-dir.js {L.count(CHECK)} times, want once: {CHECK!r}")
+elif L.count(AD) == 1 and not L.index(AD) < L.index(CHECK) < L.index("prepare_runs() {"): bad.append(f"{tag}: the account-dir.js check does not come after ACCOUNT_DIR and before prepare_runs")
+if re.search(r"^prepare_account\s*\(\)", sh, re.M): bad.append(f"{tag}: harness-start.sh still holds a prepare_account() function")
+if 'cp -R "$C/agents"' in sh: bad.append(f'{tag}: harness-start.sh still copies agents/ itself (cp -R "$C/agents")')
+pa = [i for i, l in enumerate(L) if l == "prepare_accounts() {"]
+en = [j for j in range(pa[0], len(L)) if L[j] == "}"][:1] if len(pa) == 1 else []
+pr = L.index("prepare_runs() {") if "prepare_runs() {" in L else None
+if not en or pr is None: bad.append(f"{tag}: harness-start.sh holds {len(pa)} prepare_accounts functions and {'a' if pr is not None else 'no'} prepare_runs, want one of each")
+else:
+    pr_end = next(j for j in range(pr, len(L)) if L[j] == "}")
+    if "  prepare_accounts" not in L[pr:pr_end + 1]: bad.append(f"{tag}: prepare_runs does not call it")
+    fn = "\n".join(L[pa[0]:en[0] + 1])
+    def run(home, ad, seed='{"claude-subscription":["main"]}'):
+        script = f'set -eu\ndie() {{ echo "harness-start: $*" >&2; exit 2; }}\nACCOUNT_DIR={shlex.quote(ad)}\n{CHECK}\n{fn}\nprepare_accounts\necho went-on\n'
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={"PATH": os.environ["PATH"], "HOME": home, "HARNESS_PROVIDER_ACCOUNTS": seed})
+    d = tempfile.mkdtemp()
+    try:
+        # stub commands: each records its argv and exits with its code
+        for code, want_rc, want_err in ((0, 0, None), (3, 2, "harness-start: an account's static layer differs from account 1's"),
+                                        (2, 2, "harness-start: the accounts list is not usable (its reason is above)"), (1, 2, "harness-start: the accounts list is not usable (its reason is above)")):
+            stub = f"{d}/stub-{code}.js"
+            open(stub, "w").write(f'require("fs").writeFileSync({json.dumps(d + "/argv")}, JSON.stringify(process.argv.slice(2))); process.exit({code})\n')
+            r = run(f"{d}/home", stub)
+            argv = json.load(open(f"{d}/argv")) if os.path.exists(f"{d}/argv") else None
+            if os.path.exists(f"{d}/argv"): os.remove(f"{d}/argv")
+            if argv != ["prepare-all", "--home", f"{d}/home"]: bad.append(f"{tag}: a stub exiting {code} ran with {argv}, want prepare-all --home {d}/home")
+            if r.returncode != want_rc or (want_err is None) != ("went-on" in r.stdout) or (want_err is not None and want_err not in r.stderr):
+                bad.append(f"{tag}: a stub exiting {code}: exit {r.returncode} {r.stderr.strip()[-200:]!r}, want exit {want_rc}" + (f" and {want_err!r}" if want_err else " and the start going on"))
+        r = run(f"{d}/home", f"{d}/none.js")
+        if r.returncode != 2 or IMAGE_LINE not in r.stderr or "went-on" in r.stdout: bad.append(f"{tag}: no command at ACCOUNT_DIR: exit {r.returncode} {r.stderr.strip()[-200:]!r}, want exit 2 and {IMAGE_LINE!r}")
+        # the built command, as rendered
+        NW = os.environ.get("NAILA_WORKTREE", "")
+        REAL = f"{NW}/packages/harness/dist/providers/claude-code/account-dir.js"
+        if not (NW and os.path.isfile(REAL)): print("NOTICE: NAILA_WORKTREE has no built dist with account-dir.js: prepare_accounts was not run against the image's command")
+        else:
+            h = f"{d}/h"; C = f"{h}/.claude"; AH = f"{h}/.claude-accounts"
+            os.makedirs(f"{C}/agents"); os.makedirs(f"{C}/projects/p"); os.makedirs(AH, mode=0o700)
+            open(f"{C}/agents/naila.md", "w").write("---\nname: naila\n---\nbody\n"); open(f"{C}/settings.json", "w").write('{"permissions":{"deny":["Bash"]}}\n')
+            open(f"{C}/projects/p/s.jsonl", "w").write("{}\n")
+            json.dump({"projects": {"/h/work/naila": {"hasTrustDialogAccepted": True}}, "mcpServers": {"docs": {"type": "http", "url": "http://x/mcp"}}, "userID": "u1"}, open(f"{C}/.claude.json", "w"))
+            open(f"{AH}/accounts.json", "w").write(json.dumps({"version": 1, "providers": {"claude-subscription": {"accounts": ["main", "second", "third"], "active": "main", "backup": False}}}, indent=2) + "\n")
+            snap = {f: open(f"{C}/{f}", "rb").read() for f in ("settings.json", ".claude.json", "agents/naila.md")}
+            for round_ in (1, 2):
+                r = run(h, REAL)
+                if r.returncode != 0 or "went-on" not in r.stdout: bad.append(f"{tag}: the built command, round {round_}: exit {r.returncode} {r.stderr.strip()[-300:]!r}"); break
+                for id_ in ("second", "third"):
+                    A = f"{AH}/{id_}"
+                    if not os.path.isdir(A) or os.path.islink(A): bad.append(f"{tag}: round {round_}: account {id_} was not prepared"); continue
+                    if open(f"{A}/settings.json", "rb").read() != snap["settings.json"] or sorted(os.listdir(f"{A}/agents")) != ["naila.md"] or open(f"{A}/agents/naila.md", "rb").read() != snap["agents/naila.md"]: bad.append(f"{tag}: round {round_}: account {id_}'s agents/ or settings.json is not account 1's")
+                    if not os.path.islink(f"{A}/projects") or os.path.realpath(f"{A}/projects") != os.path.realpath(f"{C}/projects"): bad.append(f"{tag}: round {round_}: account {id_}'s projects is no link to account 1's store")
+                    c = json.load(open(f"{A}/.claude.json"))
+                    if c.get("hasCompletedOnboarding") is not True or c.get("mcpServers") != {"docs": {"type": "http", "url": "http://x/mcp"}}: bad.append(f"{tag}: round {round_}: account {id_}'s .claude.json was not merged: {sorted(c)}")
+                    if stat.S_IMODE(os.stat(A).st_mode) != 0o700: bad.append(f"{tag}: round {round_}: account {id_}'s dir is not 0700")
+                if os.path.exists(f"{AH}/main"): bad.append(f"{tag}: round {round_}: a dir was made for main, account 1")
+                if snap != {f: open(f"{C}/{f}", "rb").read() for f in snap}: bad.append(f"{tag}: round {round_}: account 1's files changed")
+    finally: shutil.rmtree(d)
+if bad:
+    print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
+print("account switch: harness-start pairs with the image's account-dir.js (a missing one dies), prepares the listed accounts with it (prepare-all --home $HOME), dies on its exit 3 (static layer differs) and any other failure (not usable), and holds no copy of its own")
 PY

@@ -82,14 +82,14 @@ for (const [id, s] of Object.entries(cfg.services)) {
 # report job, in the schedules): the owner's profile, the schedules, the Git base of channel places, the budgets, the
 # provider settings, the files settings and the memory (/config/harness-setup.json, the chart's: setup spec 6) and the image
 # that reads them (dist/setup.js) come together. An image without setup.js, or whose SETUP_SPEC_VERSION is below 6 or no
-# number, predates the chart (the import error printed first): a plan 7b image reads no daily run or report job, a file
-# actions image would refuse the memory too, or run without its limits and without protecting Memory.md, and a plan 7a image
-# the files settings. One whose SETUP_SPEC_VERSION is above 6 is newer than the chart, and says so (the image refuses an
-# older chart's setup in turn, naming the chart). A setup file the image's parseSetup refuses (the jobs' requests read
-# beside it) means the two were not shipped together. Each fails the start. The profile's paths then place what this script
-# makes and checks, one per line: the test folder (VAULT_EXCLUDE, the test phase's rules), the finance folder, the workspace
-# root (vault-mcp's layout: the write guard's root) and the vault server's VAULT_PATHS (empty for production's paths:
-# vaultPathsEnv gives none).
+# number, predates the chart (the import error printed first). A plan 7b image reads no daily run and no report job. A file
+# actions image would also refuse the memory, or run without its limits and without protecting Memory.md. A plan 7a image
+# would also refuse the files settings. One whose SETUP_SPEC_VERSION is above 6 is newer than the chart, and says so (the
+# image refuses an older chart's setup in turn, naming the chart). A setup file the image's parseSetup refuses (the jobs'
+# requests read beside it) means the two were not shipped together. Each fails the start. The profile's paths then place
+# what this script makes and checks, one per line: the test folder (VAULT_EXCLUDE, the test phase's rules), the finance
+# folder, the workspace root (vault-mcp's layout: the write guard's root) and the vault server's VAULT_PATHS (empty for
+# production's paths: vaultPathsEnv gives none).
 SETUP_JS=/naila/packages/harness/dist/setup.js
 LAYOUT_JS=/naila/packages/vault-mcp/dist/layout.js
 setup=$(node -e '

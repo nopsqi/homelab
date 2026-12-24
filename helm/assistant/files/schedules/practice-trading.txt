@@ -1,0 +1,1 @@
+This is the practice trading run for {date}. Call trading_market and trading_account, then exactly one of trading_buy, trading_close, trading_raise_stop or trading_hold. Then answer in at most five plain sentences saying what was decided and why.

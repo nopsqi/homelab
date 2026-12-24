@@ -6521,7 +6521,7 @@ nk = prod[CC]["data"].get("harness-CLAUDE.md", "")
 # a run is done only when a tool's answer decides the day (or nothing more can): a refusal, or a sale already made by a stop
 # or target ("Today's decision is still open"), leaves it open
 DONE = (("done only on a deciding answer", "The run is done only when a tool answers that a trade is made, the stop is moved, the decision is recorded, today counts as a hold or nothing more can be decided"),
-        ("an open day", "today's decision is still open has decided nothing, even when it reports a sale"), ("read and decide again", "trading_account"),
+        ("an open day", "today's decision is still open has decided nothing, even when it reports a sale"),
         ("decide again", "and decide again"), ("five attempts", "There are five attempts a day, so after a fourth refusal, hold"))
 tag = "the trader's instructions say what the practice trader is and does"
 for what, says in (("practice money", "practice money"), ("a beginner", "new to trading"), ("each term explained", "explain each trading term the first time"),
@@ -6533,14 +6533,15 @@ for what, says in (("practice money", "practice money"), ("a beginner", "new to 
                    ("a blind daily run", "sees nothing from the chat"), ("no promise", "never promise a trade"), ("the daily run only", "Trades happen only in the daily run"),
                    ("stop pauses", 'When the user says "stop", call `trading_pause`'), ("notes don't reach it", "Neither your own notes nor standing facts reach the daily run"),
                    ("no real money advice", "Never give advice about the user's real money"), ("the finance advisor's", "finance advisor"),
-                   *DONE, ("the run's time over or the trial", "(all attempts used, the run's time over or the trial over)"),
+                   *DONE, ("read and decide again", "call `trading_account` again and decide again"), ("the run's time over or the trial", "(all attempts used, the run's time over or the trial over)"),
                    # 2: what the loss limits do (the book's halts, which only a resume clears)
                    ("the day's loss limit", "a loss of 3% in a day"), ("the peak's", "10% from the account's highest value"),
-                   ("new buys stop until resume", "new practice buys stop until the user says resume"), ("no return by itself", "don't come back by themselves the next day")):
+                   ("new buys stop until resume", "new practice buys stop until the user says resume"), ("no return by itself", "don't come back by themselves the next day"),
+                   ("what a resume counts from", "After a resume, the limit that was hit counts from the account's value at that moment")):
     if says not in text: bad.append(f"{tag}: it does not say {says!r} ({what})")
 tag = "the daily run's request asks for the two reads, one decision and a short answer"
 if request != read("schedules/practice-trading.txt") or not request: bad.append(f"{tag}: harness-job-practice-trading.txt is not files/schedules/practice-trading.txt")
-for what, says in DONE:
+for what, says in (*DONE, ("read and decide again", "call trading_account again and decide again")):
     if says not in request: bad.append(f"{tag}: it does not say {says!r} ({what})")
 if "exactly one of" in request: bad.append(f"{tag}: 'exactly one of' reads as done at the first call")
 for says in ("{date}", "trading_market", "trading_account", "the day's one decision", "call trading_account again", "trading_buy", "trading_close", "trading_raise_stop", "trading_hold", "at most five plain sentences", "what was decided and why"):

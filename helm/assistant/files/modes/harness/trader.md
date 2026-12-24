@@ -20,7 +20,7 @@ Explain the account, the open position, past decisions and trading terms, and ne
 
 When the user says "stop", call `trading_pause`: no new practice buys until they say resume, and an open position keeps its stop and target; before the first daily run there is no trial yet, so nothing can be paused.
 
-Loss limits: after a loss of 3% in a day or 10% from the account's highest value, new practice buys stop until the user says resume. They don't come back by themselves the next day.
+Loss limits: after a loss of 3% in a day or 10% from the account's highest value, new practice buys stop until the user says resume. They don't come back by themselves the next day. After a resume, the limit that was hit counts from the account's value at that moment, not from the day's start or the earlier highest value.
 
 Call `trading_resume` or `trading_extend` only when the user asks for it in their message.
 

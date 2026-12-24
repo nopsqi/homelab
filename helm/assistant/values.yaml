@@ -123,9 +123,13 @@ harness:
     # credential; an image older than file actions declares neither, so harness-start refuses the pairing.
     files: { enabled: true, writeCredentials: [] }
     calc: { enabled: true, writeCredentials: [] }
+    # Practice trading with fake money only: Bitcoin's public price from Indodax over HTTPS (the pod's 443 egress), the account
+    # in the core's database; no real order, exchange account or API key. An image older than it declares no such service, so
+    # harness-start refuses the pairing.
+    trading: { enabled: true, writeCredentials: [] }
   # The owner's profile (pure-core phase 4; naila packages/harness/src/setup.ts): templates/harness.yaml renders it, with the
   # schedules, the budgets, the provider settings, the files settings and the memory below and the places above, as
-  # harness-setup.json (setup spec 5: {"version":5,"profile":…,"schedules":{"jobs":[…]},"places":[…],"budgets":{…},
+  # harness-setup.json (setup spec 6: {"version":6,"profile":…,"schedules":{"jobs":[…]},"places":[…],"budgets":{…},
   # "providerSettings":{…},"files":{…},"memory":{…}}) in ConfigMap assistant-harness;
   # the core refuses a setup it can't parse. timeZone is the top-level tz (one source: TZ is rendered from it too). paths: the
   # vault folders (the core's own `system` folder with its views, trash and workspaces; the finance notes; the inbox and daily
@@ -186,6 +190,10 @@ harness:
       needs: [budget.read]
       phase: any
       uses: [finance]
+    # The practice trader's (fake money only): one run a day inside the window, which makes one decision, and the Monday report
+    # of the practice account, which the core posts without a model's run.
+    - { id: practice-trading, kind: run, enabled: true, role: trader, label: practice run, when: { daily: true, at: "08:00", until: "22:00" }, service: trading, request: harness-job-practice-trading.txt, needs: [trading.read, trading.practice], phase: real, uses: [trading] }
+    - { id: practice-report, kind: report, enabled: true, role: trader, label: practice report, when: { weekday: Mon }, service: trading, needs: [trading.read], phase: real, uses: [trading] }
   # The token economy's numbers (plan 7a, setup spec 3; naila packages/harness/src/economy-config.ts), rendered into
   # harness-setup.json as they stand here; the core logs them at start (economy: …) and Usage.md shows them, and a raise is
   # recorded by its Git merge. Every number is dollars (USD) and cents.
@@ -295,7 +303,7 @@ harness:
   # `servers` and `paths` (spec 3: its path grants, e.g. finance-documents, the vault's Finance/ folder through files.read;
   # absent is none). A role that holds the web (web.search or web.open in its seed, WebSearch or WebFetch in its ceiling) is
   # quarantined, which the core derives (never a key here): it holds the web and nothing else. The roles are naila,
-  # finance-bookkeeper, finance-advisor, ops-oncall and researcher, in that order, naila the lead; a role with a server named
+  # finance-bookkeeper, finance-advisor, ops-oncall, trader and researcher, in that order, naila the lead; a role with a server named
   # finance is told in the test phase that its budget is a test copy. `retired`: ids removed from roles (their rows kept,
   # never run). One source per value: a role's model is its workers[].model (naila has none there: hers is here), its description its
   # files/agents/<id>.md frontmatter's, and its ceiling (the tools its runs may ever have) files/modes/harness/<id>.<ceiling>.md,
@@ -351,6 +359,17 @@ harness:
         ceiling: tools
         servers:
           - { name: ops, transport: http, url: "http://assistant-ops:8080/mcp", bearer: MCP_OPS_TOKEN }
+      # The practice trader (fake money only). A role seeded a trading capability stands alone: it holds the trading
+      # capabilities and calc.use, no path grant and no server, and nobody can ask it or hand it work. Not in workers[] above:
+      # no RC line; its one place is on the web (values.prod.yaml). Never a resume role: each day's run starts fresh.
+      - id: trader
+        lifecycle: permanent
+        display: { name: "Trader (practice)", avatar: worker }
+        seed: [trading.read, trading.practice, calc.use]
+        instructions: harness-agent-trader.md
+        brain: { provider: claude-subscription, model: sonnet }
+        ceiling: tools
+        servers: []
       # The web and nothing else (WebSearch and WebFetch, through web-guard.mjs --by-worker), plus the core's web_download on
       # its own /core-web endpoint with a per-run download token (naila sets it up per run): none of the core's other tools.
       # Not in workers[] above: no RC line, no direct line or channel of its own; only naila asks it. Its model is set here.

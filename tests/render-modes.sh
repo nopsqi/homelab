@@ -124,10 +124,11 @@
 #  the render; the render is <git-ref>'s but for those
 #  (skipped with a notice once <git-ref> renders harness-setup.json itself).
 # Then the setup pairing (pure core phase 4 Task 13): harness-start dies on an image without setup.js or whose
-#  SETUP_SPEC_VERSION is not 5 (4 until plan 7b's rebase onto file actions, 3 until file actions Task 17 and plan 7b Task 18, 2
-#  until plan 7a Task 17, 1 until phase 6 Task 13; printing the import error; one above 5 says the image is the newer side),
-#  without vault-mcp's layout.js, and when the image's parseSetup refuses the chart's setup (the built image refuses a setup
-#  1, 2, 3 and 4, naming the chart, a setup 6, and one without budgets, providerSettings, memory or files); the
+#  SETUP_SPEC_VERSION is not 6 (5 until the practice trader's Task 10, 4 until plan 7b's rebase onto file actions, 3 until file
+#  actions Task 17 and plan 7b Task 18, 2 until plan 7a Task 17, 1 until phase 6 Task 13; printing the import error; one above
+#  6 says the image is the newer side), without vault-mcp's layout.js, and when the image's parseSetup refuses the chart's
+#  setup (the built image refuses a setup 1, 2, 3, 4 and 5, naming the chart, <git-ref>'s own while that is a setup 5, a
+#  setup 7, and one without budgets, providerSettings, memory or files); the
 #  real phase needs VAULT_EXCLUDE to name the profile's test folder; the prod render pairs with the built image (Harness-test,
 #  Finance, Naila/Workspace, no VAULT_PATHS); the web-rules check judges both copies with the profile's figure words (and the
 #  same FIGURE_WORDS); a non-default profile reaches the user-scope vault server and the advisor's finance-notes server as
@@ -175,7 +176,7 @@
 #  and the b68dc7e oracle's tools: lines gain standing_save, standing_remove and history_search right after self_note_undo,
 #  each ceiling holds the built image's CORE_ALWAYS_TOOLS, the researcher's none; each permanent role's instructions carry
 #  the standing-fact paragraph after the self-note one (the user's whole message quoted, a long one restated short);
-#  harness-start's setup guard pairs with SETUP_SPEC_VERSION 5 (above; 4 until plan 7b's rebase onto file actions); and the
+#  harness-start's setup guard pairs with the image's SETUP_SPEC_VERSION (the setup pairing above); and the
 #  render is <git-ref>'s but for the setup, the static allow, the three ceilings, the four instructions files,
 #  harness-start.sh's setup guard and the harness checksum, and file actions' change while <git-ref> renders setup 3 (the
 #  rebase: one check over the union of both lists; Task 8's block composes both changes too), and Task 8's change while
@@ -3577,7 +3578,7 @@ MEMORY_PROD = {**MEMORY, "remake": {"maxRunsPerRole": 9}}
 tag = "the profile equals today's literals"
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = setup(r)
-    if not isinstance(s, dict) or sorted(s) != ["budgets", "files", "memory", "places", "profile", "providerSettings", "schedules", "version"] or s["version"] != 5: bad.append(f"{tag}: the {label} setup file is {s!r}"); continue
+    if not isinstance(s, dict) or sorted(s) != ["budgets", "files", "memory", "places", "profile", "providerSettings", "schedules", "version"] or s["version"] != 6: bad.append(f"{tag}: the {label} setup file is {s!r}"); continue
     if s["budgets"] != BUDGETS: bad.append(f"{tag}: the {label} budgets are {s['budgets']!r}, want {BUDGETS!r}")
     if s["files"] != FILES: bad.append(f"{tag}: the {label} files settings are {s['files']!r}, want {FILES!r}")
     if s["providerSettings"] != PSETTINGS: bad.append(f"{tag}: the {label} provider settings are {s['providerSettings']!r}, want {PSETTINGS!r}")
@@ -3797,15 +3798,16 @@ print("setup: harness-setup.json is the owner's profile (today's literals) and t
       + "; the test folder, TZ and views follow it, VIEW_FILE and FINANCE_NOTES_ROOT are gone; bad config fails"
       + (f"; the render is {ref}'s but for those" if diffs else ""))
 PY
-# Pure core phase 4 Task 13: harness-start pairs with the image's setup (dist/setup.js: SETUP_SPEC_VERSION 5 since plan
-# 7b's rebase onto file actions (file actions' files settings and plan 7b's memory), 4 since file actions Task 17 or plan
-# 7b Task 18, 3 since plan 7a Task 17, 2 since phase 6 Task 13, 1 before; parseSetup on
-# /config/harness-setup.json with the requests read beside it) and takes the profile's paths from it (vault-mcp's layout.js),
-# run as rendered on stand-in images and on naila's built dist (NAILA_WORKTREE):
+# Pure core phase 4 Task 13: harness-start pairs with the image's setup (dist/setup.js: SETUP_SPEC_VERSION 6 since the
+# practice trader's Task 10 (daily runs and reports), 5 since plan 7b's rebase onto file actions (file actions' files
+# settings and plan 7b's memory), 4 since file actions Task 17 or plan 7b Task 18, 3 since plan 7a Task 17, 2 since phase
+# 6 Task 13, 1 before; parseSetup on /config/harness-setup.json with the requests read beside it) and takes the profile's
+# paths from it (vault-mcp's layout.js), run as rendered on stand-in images and on naila's built dist (NAILA_WORKTREE):
 #  - the pairing block (marker `# PAIRING: the image's setup`, after the services pairing, before the vault server checks and
 #    the settings) dies on an image without setup.js (printing the import error), without layout.js, or whose
-#    SETUP_SPEC_VERSION is not 5 (an image above 5 says it is the newer side), and when the image's parseSetup refuses the
-#    chart's setup (the built image: a setup 1, 2, 3 and 4 naming the chart, 6, none without places, budgets,
+#    SETUP_SPEC_VERSION is not 6 (an image above 6 says it is the newer side), and when the image's parseSetup refuses the
+#    chart's setup (the built image: a setup 1, 2, 3, 4 and 5 naming the chart, <git-ref>'s render as it is while its setup is
+#    5 (skipped with a notice once it is 6), a setup 7, none without places, budgets,
 #    providerSettings, memory or files, a numeric ref); the real phase dies unless
 #    VAULT_EXCLUDE names the profile's test folder; a test folder or workspace root that is no plain path dies;
 #  - the prod render pairs with the built image, printing Harness-test, Finance, Naila/Workspace and an empty VAULT_PATHS;
@@ -3815,18 +3817,19 @@ PY
 #    image's (a profile equal to it adds no VAULT_PATHS, one that differs in any key does);
 #  - the test phase's P8 rules, the test-phase allow check and the write guard's root follow the profile (a moved finance,
 #    system and test folder), and harness-start's own settings check accepts what it wrote against the built image.
-python3 - "$tmp/prod.yaml" "$tmp/new.yaml" "$tmp/real.yaml" <<'PY'
+python3 - "$tmp/prod.yaml" "$tmp/new.yaml" "$tmp/real.yaml" "$tmp/prod-ref.yaml" "$ref" <<'PY'
 import sys, yaml, json, os, re, subprocess, tempfile, shutil, shlex, copy
 def load(p): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(open(p)) if d}
 def loads(s): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(s) if d}
-prod, test, real = (load(p) for p in sys.argv[1:4])
+prod, test, real, prod_ref = (load(p) for p in sys.argv[1:5])
+ref = sys.argv[5]
 H, CMH, CMC = ("Deployment", "assistant-harness"), ("ConfigMap", "assistant-harness"), ("ConfigMap", "assistant-claude")
 def ctr(r, n): return next((c for c in r[H]["spec"]["template"]["spec"]["containers"] if c["name"] == n), None)
 def val(r, k): return next((e.get("value") for e in (ctr(r, "harness") or {}).get("env", []) if e["name"] == k), None)
 bad = []
 sl = test[CMH]["data"]["harness-start.sh"].splitlines()
-OLD = "this naila image predates plan 7b (memory limits and the memory view): deploy the image that ships with this chart, or roll both back (revert the promote merge)"   # file actions' text (the files settings) before plan 7b's rebase onto file actions
-NEWER = "this naila image reads setup spec 6, newer than this chart's 5: deploy the chart that ships with this image, or roll the image back (revert the promote merge)"   # plan 7a Task 17: worded both ways
+OLD = "this naila image predates the practice trader (daily runs and reports): deploy the image that ships with this chart, or roll both back (revert the promote merge)"   # plan 7b's text (the memory) before the practice trader's Task 10
+NEWER = "this naila image reads setup spec 7, newer than this chart's 6: deploy the chart that ships with this image, or roll the image back (revert the promote merge)"   # plan 7a Task 17: worded both ways
 REFUSES = "the image refuses this chart's setup: "
 NW = os.environ.get("NAILA_WORKTREE", "")
 DIST, VDIST = f"{NW}/packages/harness/dist", f"{NW}/packages/vault-mcp/dist"
@@ -3840,7 +3843,7 @@ def started(p): return p.returncode == 0 and p.stdout.strip().endswith("started"
 def one(pred): return [i for i, l in enumerate(sl) if pred(l)]
 
 # where the block is
-tag = "harness-start dies on an image whose SETUP_SPEC_VERSION is not 5"   # 4 before plan 7b's rebase onto file actions, 3 before file actions Task 17 and plan 7b Task 18, 2 before plan 7a Task 17, 1 before pure core phase 6 Task 13
+tag = "harness-start dies on an image whose SETUP_SPEC_VERSION is not 6"   # 5 before the practice trader's Task 10, 4 before plan 7b's rebase onto file actions, 3 before file actions Task 17 and plan 7b Task 18, 2 before plan 7a Task 17, 1 before pure core phase 6 Task 13
 mk = one(lambda l: l == "# PAIRING: the image's setup")
 end = [j for j in range(mk[0], len(sl)) if sl[j] == "fi"][:1] if len(mk) == 1 else []
 svc_end = one(lambda l: l.startswith("})().catch(") and l.endswith(' "$SERVICES_JS"'))
@@ -3870,7 +3873,7 @@ def config(r, setup=None):
     if setup is not None: open(os.path.join(d, "harness-setup.json"), "w").write(setup if isinstance(setup, str) else json.dumps(setup))
     return d
 def prof(r): return json.loads(r[CMH]["data"]["harness-setup.json"])
-SETUP_OK = ("export const SETUP_SPEC_VERSION = 5\n"
+SETUP_OK = ("export const SETUP_SPEC_VERSION = 6\n"
             "export function parseSetup(raw, file, read) { const s = JSON.parse(raw); for (const j of s.schedules.jobs) if (j.request) read(j.request); return { profile: s.profile, jobs: [], places: s.places, budgets: s.budgets, providerSettings: s.providerSettings, memory: s.memory, files: s.files } }\n")
 LAYOUT_OK = ("const D = JSON.stringify({ system: 'Naila', finance: 'Finance', inbox: 'Inbox', daily: 'Daily', testFolder: 'Harness-test' })\n"
              "export const vaultLayout = (p) => ({ workspaces: `${p.system}/Workspace` })\n"
@@ -3885,18 +3888,18 @@ def stub_pairing(setup_js=SETUP_OK, layout_js=LAYOUT_OK, r=test, setup=None, **k
     d, cfg = stub(setup_js, layout_js), config(r, setup)
     p = pairing(f"{d}/h", f"{d}/v", cfg, **kw); shutil.rmtree(d); shutil.rmtree(cfg); return p, d
 
-if not started(p := stub_pairing()[0]) or shown(p) != "Harness-test|Finance|Naila/Workspace|": bad.append(f"{tag}: refuses (or misreads) an image with SETUP_SPEC_VERSION 5: exit {p.returncode} {p.stderr.strip()!r} {p.stdout!r}")
+if not started(p := stub_pairing()[0]) or shown(p) != "Harness-test|Finance|Naila/Workspace|": bad.append(f"{tag}: refuses (or misreads) an image with SETUP_SPEC_VERSION 6: exit {p.returncode} {p.stderr.strip()!r} {p.stdout!r}")
 p, d = stub_pairing(None)
 if not died(p, OLD, f"cannot load {d}/h/setup.js: ", "Cannot find module"): bad.append(f"{tag}: an image without setup.js: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying cannot load <path>: <the import error>: {OLD}")
 p, d = stub_pairing("throw new Error('setup boom')\n")
 if not died(p, OLD, f"cannot load {d}/h/setup.js: setup boom"): bad.append(f"{tag}: a setup.js that throws: exit {p.returncode} {p.stderr.strip()!r}")
-for what, v in (("SETUP_SPEC_VERSION 4 (file actions: no memory)", "4"), ("SETUP_SPEC_VERSION 3 (plan 7a: no files settings or memory)", "3"), ("SETUP_SPEC_VERSION 2 (pure-core phase 6: no budgets or provider settings)", "2"),
-                ("SETUP_SPEC_VERSION 1 (phase 4: no places)", "1"), ("SETUP_SPEC_VERSION 0", "0"), ('SETUP_SPEC_VERSION "5"', '"5"'), ("no SETUP_SPEC_VERSION", None)):
-    js = SETUP_OK.replace("export const SETUP_SPEC_VERSION = 5\n", "" if v is None else f"export const SETUP_SPEC_VERSION = {v}\n")
-    if not died(p := stub_pairing(js)[0], OLD): bad.append(f"{tag}: an image with {what}: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {OLD!r}")
+for what, v in (("SETUP_SPEC_VERSION 5 (plan 7b: no daily runs or reports)", "5"), ("SETUP_SPEC_VERSION 4 (file actions: no memory)", "4"), ("SETUP_SPEC_VERSION 3 (plan 7a: no files settings or memory)", "3"), ("SETUP_SPEC_VERSION 2 (pure-core phase 6: no budgets or provider settings)", "2"),
+                ("SETUP_SPEC_VERSION 1 (phase 4: no places)", "1"), ("SETUP_SPEC_VERSION 0", "0"), ('SETUP_SPEC_VERSION "6"', '"6"'), ("no SETUP_SPEC_VERSION", None)):
+    js = SETUP_OK.replace("export const SETUP_SPEC_VERSION = 6\n", "" if v is None else f"export const SETUP_SPEC_VERSION = {v}\n")
+    if not died(p := stub_pairing(js)[0], OLD) or "newer than" in p.stderr: bad.append(f"{tag}: an image with {what}: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {OLD!r}")
 # plan 7a Task 17 (worded both ways): an image newer than the chart says so, and names the chart as the older side
-js = SETUP_OK.replace("export const SETUP_SPEC_VERSION = 5\n", "export const SETUP_SPEC_VERSION = 6\n")
-if not died(p := stub_pairing(js)[0], NEWER) or OLD in p.stderr: bad.append(f"{tag}: an image with SETUP_SPEC_VERSION 6: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {NEWER!r} (and not that the image predates the chart)")
+js = SETUP_OK.replace("export const SETUP_SPEC_VERSION = 6\n", "export const SETUP_SPEC_VERSION = 7\n")
+if not died(p := stub_pairing(js)[0], NEWER) or OLD in p.stderr: bad.append(f"{tag}: an image with SETUP_SPEC_VERSION 7: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {NEWER!r} (and not that the image predates the chart)")
 p, d = stub_pairing(layout_js=None)
 if not died(p, OLD, f"cannot load {d}/v/layout.js: "): bad.append(f"{tag}: an image without vault-mcp's layout.js: exit {p.returncode} {p.stderr.strip()!r}")
 tag = "harness-start dies when the image refuses the chart's setup"
@@ -3928,25 +3931,36 @@ if HAVE:
     # refusal carries the setup's own `setup: <file>:` prefix, so it is matched by substring
     bent = prof(prod); bent["version"] = 1; bent.pop("places", None); bent["profile"]["paths"]["views"].pop("places", None)
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 5 (got 1): the chart predates pure-core phase 6 (places)"): bad.append(f"{tag}: the built image accepts a setup of version 1: exit {p.returncode} {p.stderr.strip()!r}")
+    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 6 (got 1): the chart predates pure-core phase 6 (places)"): bad.append(f"{tag}: the built image accepts a setup of version 1: exit {p.returncode} {p.stderr.strip()!r}")
     # plan 7a Task 17: the built image refuses promote 1's chart's setup (version 2, no budgets or provider settings), with
     # naila Task 10's text naming the chart as the older side
     bent = prof(prod); bent["version"] = 2; bent.pop("budgets", None); bent.pop("providerSettings", None)
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 5 (got 2): the chart predates plan 7a (budgets and provider settings)"): bad.append(f"{tag}: the built image accepts a setup of version 2: exit {p.returncode} {p.stderr.strip()!r}")
+    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 6 (got 2): the chart predates plan 7a (budgets and provider settings)"): bad.append(f"{tag}: the built image accepts a setup of version 2: exit {p.returncode} {p.stderr.strip()!r}")
     # file actions Task 17: the built image refuses b991dd4's setup (version 3, no files settings, nor plan 7b's memory), with
     # naila Task 3's text naming the chart as the older side
     bent = prof(prod); bent["version"] = 3; bent.pop("files", None); bent.pop("memory", None); bent["profile"]["paths"]["views"].pop("memory", None)
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 5 (got 3): the chart predates file actions (the files settings)"): bad.append(f"{tag}: the built image accepts a setup of version 3: exit {p.returncode} {p.stderr.strip()!r}")
+    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 6 (got 3): the chart predates file actions (the files settings)"): bad.append(f"{tag}: the built image accepts a setup of version 3: exit {p.returncode} {p.stderr.strip()!r}")
     # plan 7b Task 18: the built image refuses a file actions chart's setup (version 4, no memory or memory view), with naila
     # Task 10's text naming the chart as the older side
     bent = prof(prod); bent["version"] = 4; bent.pop("memory", None); bent["profile"]["paths"]["views"].pop("memory", None)
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 5 (got 4): the chart predates plan 7b (memory limits and the memory view)"): bad.append(f"{tag}: the built image accepts a setup of version 4: exit {p.returncode} {p.stderr.strip()!r}")
-    bent = prof(prod); bent["version"] = 6
+    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 6 (got 4): the chart predates plan 7b (memory limits and the memory view)"): bad.append(f"{tag}: the built image accepts a setup of version 4: exit {p.returncode} {p.stderr.strip()!r}")
+    # the practice trader's Task 10: the built image refuses plan 7b's chart's setup (version 5: the same keys, no daily run or
+    # report job), with naila's text naming the chart as the older side; then <git-ref>'s own render, while its setup is 5
+    PREDATES = "harness-setup.json: version must be 6 (got 5): the chart predates the practice trader (daily runs and reports)"
+    bent = prof(prod); bent["version"] = 5
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "version must be 5 (got 6)"): bad.append(f"{tag}: the built image accepts a setup of version 6: exit {p.returncode} {p.stderr.strip()!r}")
+    if not died(p, REFUSES + "setup: ", PREDATES): bad.append(f"{tag}: the built image accepts a setup of version 5: exit {p.returncode} {p.stderr.strip()!r}")
+    ref_raw = ((prod_ref.get(CMH) or {}).get("data") or {}).get("harness-setup.json")
+    if not ref_raw or json.loads(ref_raw).get("version") != 5: print(f"NOTICE: the {ref} render's setup is not version 5: the built image's refusal of it was skipped")
+    else:
+        cfg = config(prod_ref); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
+        if not died(p, REFUSES + "setup: ", PREDATES): bad.append(f"{tag}: the built image accepts the {ref} chart's setup 5: exit {p.returncode} {p.stderr.strip()!r}")
+    bent = prof(prod); bent["version"] = 7
+    cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
+    if not died(p, REFUSES + "setup: ", "version must be 6 (got 7)"): bad.append(f"{tag}: the built image accepts a setup of version 7: exit {p.returncode} {p.stderr.strip()!r}")
     for k in ("budgets", "providerSettings", "memory", "files"):
         bent = prof(prod); bent.pop(k, None)
         cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
@@ -4060,7 +4074,7 @@ if r is not None:
 
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("setup pairing: harness-start pairs with the image's setup (spec version 5, parseSetup" + (", the built image" if HAVE else "")
+print("setup pairing: harness-start pairs with the image's setup (spec version 6, parseSetup" + (", the built image" if HAVE else "")
       + "), VAULT_EXCLUDE names the profile's test folder; the vault servers get VAULT_PATHS only for a non-default profile; P8, the allow check and the write guard's root follow the profile")
 PY
 # Pure core phase 5 Task 9: the roles spec 4 (every role's lifecycle; hireable on a temporary role alone), both sides:
@@ -4556,8 +4570,8 @@ if not HAVE: print("NOTICE: NAILA_WORKTREE has no built dist: the setup's econom
 VALUES = yaml.safe_load(open("helm/assistant/values.yaml"))
 bad = []
 
-# the setups are version 5 (3 until file actions Task 17 and plan 7b Task 18, 4 until plan 7b's rebase onto file actions: the
-# files settings and the memory, each checked in its own block) with the budgets and the provider settings production ships
+# the setups are version 6 (3 until file actions Task 17 and plan 7b Task 18, 4 until plan 7b's rebase onto file actions: the
+# files settings and the memory, each checked in its own block; 5 until the practice trader's Task 10) with the budgets and the provider settings production ships
 API = {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}
 OWNER = ["naila", "finance-bookkeeper", "finance-advisor", "ops-oncall"]
 BUDGETS = {"providers": API, "roles": {}, "liveChecks": {}}
@@ -4565,7 +4579,7 @@ PSETTINGS = {"claude-subscription": {"resume": {"roles": OWNER, "maxInputTokens"
 tag = 'the prod render\'s budgets.providers equal {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}, its provider settings resume the owner roles'
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = setup(r) or {}
-    if s.get("version") != 5: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 5")   # 3 until file actions Task 17 and plan 7b Task 18, 4 until the rebase
+    if s.get("version") != 6: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 6")   # 3 until file actions Task 17 and plan 7b Task 18, 4 until the rebase, 5 until the practice trader's Task 10
     if s.get("budgets") != BUDGETS: bad.append(f"{tag}: the {label} budgets are {s.get('budgets')!r}, want {BUDGETS!r}")
     if s.get("providerSettings") != PSETTINGS: bad.append(f"{tag}: the {label} provider settings are {s.get('providerSettings')!r}, want {PSETTINGS!r}")
     if "cacheTtl" in json.dumps(s.get("providerSettings")): bad.append(f"{tag}: the {label} provider settings set a cacheTtl (the 1h default stays until the verdict)")
@@ -5531,7 +5545,7 @@ for k, lines in (("harness-CLAUDE.md", (CALC, DESK)), ("harness-agent-finance-bo
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
 print("file actions: the files sidecar (uid 1003, 128Mi + a limit of memoryMiB + 128 MiB, venv read-only from files-venv, only uploads, the workspaces and finance folders and the desk), the desk rw only in files"
-      + ", setup spec 5 with the files settings (bad ones fail the render" + (", ceilings the built image's" if HAVE else "") + "), two tokens, the roles' file actions and instruction lines (the whole render: the memory block's union check)")
+      + ", setup spec 6 with the files settings (bad ones fail the render" + (", ceilings the built image's" if HAVE else "") + "), two tokens, the roles' file actions and instruction lines (the whole render: the memory block's union check)")
 PY
 
 # Plan 7b Task 18 (promote 2): setup spec 4, the memory tools and the workers' standing-fact instructions, both sides:
@@ -5594,7 +5608,7 @@ if "memory" in (VALUES["values.staging.yaml"].get("harness") or {}): bad.append(
 for label, r, want in (("prod", prod, {**MEMORY, "remake": REMAKE}), ("test phase", test, {**MEMORY, "remake": REMAKE}), ("real phase", real, {**MEMORY, "remake": REMAKE}),
                        ("staging (harness on)", staging_on, MEMORY)):
     s = setup(r) or {}
-    if s.get("version") != 5: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 5 (4 until plan 7b's rebase onto file actions)")
+    if s.get("version") != 6: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 6 (5 until the practice trader's Task 10)")
     if s.get("memory") != want: bad.append(f"{tag}: the {label} memory is {s.get('memory')!r}, want {want!r}")
     if ((s.get("profile") or {}).get("paths") or {}).get("views", {}).get("memory") != "Memory.md": bad.append(f"{tag}: the {label} views.memory is not Memory.md")
     if list(s)[-1:] != ["memory"]: bad.append(f"{tag}: the {label} setup's keys are {list(s)}, want memory last (the core's TOP_KEYS order)")
@@ -5869,7 +5883,7 @@ for label, a, b, on in diffs:
            + f"{' and, roles spec 4 at the ref, Task 8: the roles spec and its guard' if roles4 else ''} and the checksums)")
     if on:
         if (setup(b) or {}).get("version") != (4 if files_ref else 3): bad.append(f"{tag}: the ref's harness-setup.json is not version {4 if files_ref else 3}"); continue
-        if (setup(a) or {}).get("version") != 5: bad.append(f"{tag}: its harness-setup.json is not version 5")
+        if (setup(a) or {}).get("version") != 6: bad.append(f"{tag}: its harness-setup.json is not version 6")
         if checksum(a) is None or checksum(a) == checksum(b): bad.append(f"{tag}: the harness checksum is {checksum(a)!r}, the ref's {checksum(b)!r}: want a new one")
         # harness-start.sh: Task 18's setup guard (and Task 8's roles guard) and comments, once workers by plan Task 13's
         # private-root lines and file actions' desk lines are undone (the desk lines unless the ref has them too)
@@ -5889,13 +5903,13 @@ for label, a, b, on in diffs:
 if diffs and HAVE:
     # the pairing guard, new image and old chart: the built core refuses <git-ref>'s setup 3 or 4, naming the chart as older
     tag = f"naila's built core refuses the {ref} chart's setup {ref_setup}"
-    want = ("version must be 5 (got 4): the chart predates plan 7b (memory limits and the memory view)" if files_ref
-            else "version must be 5 (got 3): the chart predates file actions (the files settings)")
+    want = ("version must be 6 (got 4): the chart predates plan 7b (memory limits and the memory view)" if files_ref
+            else "version must be 6 (got 3): the chart predates file actions (the files settings)")
     q = naila(prod_ref)
     if q.returncode == 0 or want not in q.stderr or "setup: " not in q.stderr: bad.append(f"{tag}: exit {q.returncode} {why(q)!r}, want {want!r}")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("memory: setup spec 5 carries the limits and Memory.md, the re-make (8 runs per role) production's alone" + (", naila's parseSetup accepts them and refuses a raise" if HAVE else "")
+print("memory: setup spec 6 carries the limits and Memory.md, the re-make (8 runs per role) production's alone" + (", naila's parseSetup accepts them and refuses a raise" if HAVE else "")
       + "; the three permanent ceilings and the static allow hold the memory tools" + (" (the built image's CORE_ALWAYS_TOOLS)" if HAVE else "")
       + "; each permanent role says when to save a standing fact" + (f"; the render is {ref}'s but for those{'' if files_ref else ' and file actions' + chr(39) + ' change'}" if diffs else ""))
 PY
@@ -6148,7 +6162,8 @@ PY
 #    reads the env;
 #  - the prod, test-phase and staging renders differ from <git-ref>'s only in this plan's lists (HARNESS_PROVIDER_ACCOUNTS,
 #    HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the static settings, the harness login
-#    alerts) and the checksums.
+#    alerts) and the checksums, and, while <git-ref> renders setup 5, the setup's version alone (6 since the practice
+#    trader's Task 10): the rest of harness-setup.json is <git-ref>'s, byte for byte.
 python3 - "$ref" "$tmp/prod.yaml" "$tmp/prod-ref.yaml" "$tmp/new.yaml" "$tmp/old-harness.yaml" "$tmp/staging.yaml" "$tmp/staging-ref.yaml" <<'PY'
 import sys, yaml, json, os, re, subprocess, copy, tempfile, shutil, stat
 ref = sys.argv[1]
@@ -6261,9 +6276,15 @@ def pods_env(r, drop):
             for c in t["spec"]["containers"]: c["env"] = [e for e in c.get("env", []) if e["name"] not in (drop, "HARNESS_ACCOUNT_SWITCH", "LOGIN_ACCOUNTS", "LOGIN_ACCOUNT_DIR")]
     r.pop(("PrometheusRule", "assistant-harness-login"), None)   # Task 11's own checks above hold its alerts
     return r
+def setup_at_5(now, then):
+    """The practice trader's Task 10: `now`'s setup 6 as version 5, its other bytes kept, when `then` renders a setup 5."""
+    V5, V6 = '{"version":5,', '{"version":6,'
+    a_, b_ = (((x.get(HC) or {}).get("data") or {}).get("harness-setup.json", "") for x in (now, then))
+    if a_.startswith(V6) and b_.startswith(V5): now[HC]["data"]["harness-setup.json"] = V5 + a_[len(V6):]
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
-    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts) and the checksums"
+    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), a setup 5's version and the checksums"
     sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
+    setup_at_5(sa, sb)
     for k in sorted(set(sa) | set(sb)):
         x, y = sa.get(k), sb.get(k)
         if x == y: continue

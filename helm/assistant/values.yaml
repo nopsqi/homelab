@@ -125,7 +125,7 @@ harness:
     calc: { enabled: true, writeCredentials: [] }
   # The owner's profile (pure-core phase 4; naila packages/harness/src/setup.ts): templates/harness.yaml renders it, with the
   # schedules, the budgets, the provider settings, the files settings and the memory below and the places above, as
-  # harness-setup.json (setup spec 5: {"version":5,"profile":…,"schedules":{"jobs":[…]},"places":[…],"budgets":{…},
+  # harness-setup.json (setup spec 6: {"version":6,"profile":…,"schedules":{"jobs":[…]},"places":[…],"budgets":{…},
   # "providerSettings":{…},"files":{…},"memory":{…}}) in ConfigMap assistant-harness;
   # the core refuses a setup it can't parse. timeZone is the top-level tz (one source: TZ is rendered from it too). paths: the
   # vault folders (the core's own `system` folder with its views, trash and workspaces; the finance notes; the inbox and daily

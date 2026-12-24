@@ -6336,6 +6336,11 @@ CM_HARNESS_MD = "harness-CLAUDE.md"
 NAILA_LINE = ("- The trader (`trader`) is a practice trader with fake money: nobody can ask it or hand it anything. When the user raises it, point "
               "them to its place, naming the place's label, and never mix its figures with the budget.\n")
 def compact(x): return json.dumps(x, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+def trader_agent():
+    """harness-agent-trader.md as templates/claude.yaml composes it from the chart files: the slots filled, the frontmatter off."""
+    f = lambda n: open(f"helm/assistant/files/{n}").read().removesuffix("\n")
+    body = open("helm/assistant/files/agents/trader.md").read().replace("<!-- mode:tools -->", f("modes/harness/trader.tools.md")).replace("<!-- mode -->", f("modes/harness/trader.md"))
+    return re.sub(r"(?s)\A---\n.*?\n---\n", "", body).rstrip("\n") + "\n"
 def trader_role():
     f = "helm/assistant/files/agents/trader.md"
     fm = re.match(r"(?s)\A---\n(.*?)\n---\n", open(f).read()) if os.path.exists(f) else None
@@ -6364,12 +6369,18 @@ def without_trader(now, then):
         if k not in b_ and os.path.exists(f) and a_.get(k) == open(f).read(): del a_[k]
     c_, d_ = (((x.get(CC) or {}).get("data") or {}) for x in (now, then))
     if c_:
-        if "harness-agent-trader.md" not in d_: c_.pop("harness-agent-trader.md", None)
+        k = "harness-agent-trader.md"
+        if k not in d_ and k in c_ and c_[k] == trader_agent(): del c_[k]
         cut(c_, CM_HARNESS_MD, NAILA_LINE)
     if H in now:
         for c in now[H]["spec"]["template"]["spec"]["containers"]:
             for e in c.get("env", []):
                 if c["name"] == "harness" and e["name"] == "HARNESS_SERVICES": e["value"] = e["value"].replace('"trading":{"writeCredentials":[]},', "", 1)
+# proof on copies: the trader's file leaves the comparison as the chart composes it, and stays when it holds anything else
+for what, more, stays in (("as rendered", "", False), ("bent", "A stray line.\n", True)):
+    c = copy.deepcopy(prod); c[CC]["data"]["harness-agent-trader.md"] += more
+    without_trader(c, {})
+    if ("harness-agent-trader.md" in c[CC]["data"]) != stays: bad.append(f"the practice trader's allowance: harness-agent-trader.md {what} is {'dropped' if stays else 'kept'}")
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
     tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), a setup 5's version, the practice trader's additions and the checksums"
     sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
@@ -6475,8 +6486,9 @@ PY
 
 # The practice trader (fake money only): the chart's side of it, and the image's checks on what it renders.
 #  - its texts: the instructions (practice money, a beginner's words, one decision a day, holding among them, a chat explains
-#    and never trades, "stop" pauses, neither the chat nor a note reaches the daily run, no advice on real money), the daily
-#    run's request, naila's one line; every trading tool they name is in its ceiling;
+#    and never trades, "stop" pauses, the loss limits stop new buys until a resume, neither the chat nor a note reaches the
+#    daily run, no advice on real money), the daily run's request (both say a run is done only on an answer that decides the
+#    day), naila's one line; every trading tool they name is in its ceiling, and no chart text says "morning run";
 #  - it is in no workers[] (no RC line or direct line) and no resume role, and has one place, on the web;
 #  - naila's built validateRoster, parseSetup, checkPlaces, checkEconomy and checkSchedules, in main.ts's order, accept the
 #    prod, test-phase and staging (harness on) renders, and refuse the trader with an ask capability, a server or a path grant,
@@ -6506,20 +6518,32 @@ def read(f): return open(f"helm/assistant/files/{f}").read() if os.path.exists(f
 text = (prod.get(CC) or {}).get("data", {}).get("harness-agent-trader.md", "")
 request = (prod.get(HC) or {}).get("data", {}).get("harness-job-practice-trading.txt", "")
 nk = prod[CC]["data"].get("harness-CLAUDE.md", "")
+# a run is done only when a tool's answer decides the day (or nothing more can): a refusal, or a sale already made by a stop
+# or target ("Today's decision is still open"), leaves it open
+DONE = (("done only on a deciding answer", "The run is done only when a tool answers that a trade is made, the stop is moved, the decision is recorded, today counts as a hold or nothing more can be decided"),
+        ("an open day", "today's decision is still open has decided nothing, even when it reports a sale"), ("read and decide again", "trading_account"),
+        ("decide again", "and decide again"), ("five attempts", "There are five attempts a day, so after a fourth refusal, hold"))
 tag = "the trader's instructions say what the practice trader is and does"
 for what, says in (("practice money", "practice money"), ("a beginner", "new to trading"), ("each term explained", "explain each trading term the first time"),
                    ("no guarantee", "never say that a result is guaranteed"), ("figures from the tools", "Figures come only from the tools"),
-                   ("the daily run reads first", "call `trading_market` and `trading_account`"), ("one decision", "exactly one decision"),
+                   ("the daily run reads first", "call `trading_market` and `trading_account`"), ("one decision", "the day's one decision"),
                    ("an honest reason", "an honest reason in one or two sentences"), ("holding is fine", "Holding is a good decision"),
                    ("no reason to act is a hold", "A day without a good reason to act is a hold"), ("the stop and target rules", "must follow the rules in the tool descriptions"),
                    ("a refusal's rule", "names the rule and the nearest allowed value"), ("no way around a rule", "never try to get around a rule"),
-                   ("a blind daily run", "sees nothing from the chat"), ("no promise", "never promise a trade"), ("morning only", "Trades happen only in the morning run"),
-                   ("stop pauses", 'When the user says "stop", call `trading_pause`'), ("notes don't reach it", "Neither your own notes nor standing facts reach the morning run"),
-                   ("no real money advice", "Never give advice about the user's real money"), ("the finance advisor's", "finance advisor")):
+                   ("a blind daily run", "sees nothing from the chat"), ("no promise", "never promise a trade"), ("the daily run only", "Trades happen only in the daily run"),
+                   ("stop pauses", 'When the user says "stop", call `trading_pause`'), ("notes don't reach it", "Neither your own notes nor standing facts reach the daily run"),
+                   ("no real money advice", "Never give advice about the user's real money"), ("the finance advisor's", "finance advisor"),
+                   *DONE, ("the run's time over or the trial", "(all attempts used, the run's time over or the trial over)"),
+                   # 2: what the loss limits do (the book's halts, which only a resume clears)
+                   ("the day's loss limit", "a loss of 3% in a day"), ("the peak's", "10% from the account's highest value"),
+                   ("new buys stop until resume", "new practice buys stop until the user says resume"), ("no return by itself", "don't come back by themselves the next day")):
     if says not in text: bad.append(f"{tag}: it does not say {says!r} ({what})")
 tag = "the daily run's request asks for the two reads, one decision and a short answer"
 if request != read("schedules/practice-trading.txt") or not request: bad.append(f"{tag}: harness-job-practice-trading.txt is not files/schedules/practice-trading.txt")
-for says in ("{date}", "trading_market", "trading_account", "exactly one", "trading_buy", "trading_close", "trading_raise_stop", "trading_hold", "at most five plain sentences", "what was decided and why"):
+for what, says in DONE:
+    if says not in request: bad.append(f"{tag}: it does not say {says!r} ({what})")
+if "exactly one of" in request: bad.append(f"{tag}: 'exactly one of' reads as done at the first call")
+for says in ("{date}", "trading_market", "trading_account", "the day's one decision", "call trading_account again", "trading_buy", "trading_close", "trading_raise_stop", "trading_hold", "at most five plain sentences", "what was decided and why"):
     if says not in request: bad.append(f"{tag}: it lacks {says!r}")
 tag = "the trader's texts name only tools of its ceiling, no channel and no strategy"
 ceiling = read("modes/harness/trader.tools.md").strip().split(", ")
@@ -6530,6 +6554,10 @@ for k, s in (("files/agents/trader.md", read("agents/trader.md")), ("files/modes
 for k, s in (("the instructions", text), ("the request", request)):
     for w in ("moving average", "trend", "momentum", "breakout", "support", "resistance", "oversold", "overbought", "ask_worker", "engine_info"):
         if w in s.lower(): bad.append(f"{tag}: {k} says {w!r}")
+tag = "no text of the chart calls the daily run a morning run"
+for root, _, names in os.walk("helm/assistant"):
+    for n in names:
+        if "morning run" in open(os.path.join(root, n), errors="replace").read().lower(): bad.append(f"{tag}: {os.path.join(root, n)} does")
 tag = "naila's one line on the trader"
 line = [l for l in nk.splitlines() if "`trader`" in l]
 if len(line) != 1 or not line[0].startswith("- "): bad.append(f"{tag}: harness-CLAUDE.md has {len(line)} bullets naming `trader`, want one")

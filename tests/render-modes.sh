@@ -2977,10 +2977,13 @@ PY
 # Phase 3: the API providers' keys (assistant-provider-keys, sealed with strict scope). One optional secret volume, root:1000
 # 0440, mounted read-only at /run/provider-keys by the harness container alone (not docs, not a gateway, not login, not an
 # init container), which alone sets PROVIDER_KEYS_DIR; the SealedSecret renders with exactly that name and namespace when
-# values.prod.yaml holds a key, and nothing names it with harness off or in staging.
+# values.prod.yaml holds a key, and nothing names it with harness off or in staging. Its keys are the two paid providers'
+# (the built core's secret credential key names): anthropic-api, and openrouter-api once it is sealed (prod renders with it
+# and without it; the pod is the same either way), no other. The harness pod's 443 egress to the public internet reaches
+# both providers' APIs.
 helm template helm/assistant -n assistant "${P[@]}" --set harness.phase=real > "$tmp/real-ns.yaml"   # as ArgoCD renders it: namespace assistant
 python3 - "$tmp/new.yaml" "$tmp/real.yaml" "$tmp/two.yaml" "$tmp/real-rcoff.yaml" "$tmp/off.yaml" "$tmp/staging.yaml" "$tmp/real-ns.yaml" <<'PY'
-import sys, yaml, json, re
+import sys, yaml, json, re, os, subprocess, tempfile
 def load(p): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(open(p)) if d}
 H, SS, KDIR = ("Deployment", "assistant-harness"), ("SealedSecret", "assistant-provider-keys"), "/run/provider-keys"
 def listens_443(ps):
@@ -2997,6 +3000,24 @@ def listens_443(ps):
             if re.search(r"--port[= ]443\b|(?:^|[\s=])[\w.\[\]-]*:443\b", str(a)): found.append(f"{c['name']} command or args listen on 443: {str(a)[:80]!r}")
     return found
 bad = []
+KEYS = ["anthropic-api", "openrouter-api"]   # one per paid provider
+def key_gaps(ed):
+    """anthropic-api sealed, openrouter-api sealed or not there yet, no other key, and every value sealed (names only are said)."""
+    out = []
+    if "anthropic-api" not in ed: out.append("anthropic-api is not among its keys")
+    if set(ed) - set(KEYS): out.append(f"it holds keys that are no paid provider's: {sorted(set(ed) - set(KEYS))}")
+    plain = sorted(k for k, v in ed.items() if not str(v).startswith("Ag"))
+    if plain: out.append(f"not sealed: {plain}")
+    return out
+# the check bites
+for _what, _ed in (("a provider id as its key name", {"anthropic-api": "AgFAKE", "openrouter": "AgFAKE"}), ("an unknown key", {"anthropic-api": "AgFAKE", "openai-api": "AgFAKE"}),
+                   ("openrouter-api without anthropic-api", {"openrouter-api": "AgFAKE"}), ("a plain value", {"anthropic-api": "AgFAKE", "openrouter-api": "plain"}),
+                   ("an empty value", {"anthropic-api": "AgFAKE", "openrouter-api": None})):
+    if not key_gaps(_ed): bad.append(f"provider keys: the check misses {_what}")
+def reaches_public_443(r):
+    np = r.get(("NetworkPolicy", "assistant-harness")) or {"spec": {}}
+    return any({"protocol": "TCP", "port": 443} in (e.get("ports") or []) and any((t.get("ipBlock") or {}).get("cidr") == "0.0.0.0/0" for t in e.get("to") or [])
+               for e in np["spec"].get("egress") or [])
 # the check bites: each way of listening on 443 is found
 import copy as _copy
 def _with(ps, f): q = _copy.deepcopy(ps); f(q); return q
@@ -3009,6 +3030,16 @@ for _what, _f in (("a container port 443", lambda q: q["containers"][0].setdefau
                   ("--port 443 in args", lambda q: q["containers"][0].__setitem__("args", (q["containers"][0].get("args") or []) + ["--port 443"])),
                   ("hostNetwork", lambda q: q.__setitem__("hostNetwork", True))):
     if not listens_443(_with(_ps0, _f)): bad.append(f"no container in the harness pod listens on 443: the check misses {_what}")
+# the check bites: each way of losing the public 443 rule is found, on a copy of the real-phase render
+_r0, _NP = load(sys.argv[2]), ("NetworkPolicy", "assistant-harness")
+def _public(q): return next(e for e in q[_NP]["spec"]["egress"] if any((t.get("ipBlock") or {}).get("cidr") == "0.0.0.0/0" for t in e.get("to") or []))
+if reaches_public_443(_r0):   # if not, the loop below says so
+    for _what, _f in (("no network policy", lambda q: q.pop(_NP)),
+                      ("no public rule", lambda q: q[_NP]["spec"]["egress"].remove(_public(q))),
+                      ("port 80 for 443", lambda q: _public(q).__setitem__("ports", [{"protocol": "TCP", "port": 80}])),
+                      ("UDP for TCP", lambda q: _public(q).__setitem__("ports", [{"protocol": "UDP", "port": 443}])),
+                      ("a private range for the public one", lambda q: _public(q).__setitem__("to", [{"ipBlock": {"cidr": "10.0.0.0/8"}}]))):
+        if reaches_public_443(_with(_r0, _f)): bad.append(f"provider keys: the public 443 check misses {_what}")
 for label, path in zip(("test", "real", "two channels", "real, RC off", "real, namespace assistant"), sys.argv[1:5] + sys.argv[7:8]):
     r = load(path)
     if H not in r: bad.append(f"no harness pod ({label})"); continue
@@ -3017,6 +3048,7 @@ for label, path in zip(("test", "real", "two channels", "real, RC off", "real, n
     # the guard's lookup reaches nothing, as long as no container of the harness pod listens on 443 (the rebinding backstop)
     tag = f"no container in the harness pod listens on 443 ({label})"
     for x in listens_443(ps): bad.append(f"{tag}: {x}")
+    if not reaches_public_443(r): bad.append(f"provider keys: the harness pod's network policy lets it out to the public internet on 443 (api.anthropic.com, openrouter.ai) ({label})")
     tag = f"provider keys: one optional secret volume of assistant-provider-keys, mode 0440 ({label})"
     vols = [v for v in ps.get("volumes", []) if v["name"] == "provider-keys"]
     if vols != [{"name": "provider-keys", "secret": {"secretName": "assistant-provider-keys", "optional": True, "defaultMode": 0o440}}]: bad.append(f"{tag}: it is {vols!r}")
@@ -3032,19 +3064,42 @@ for label, path in zip(("test", "real", "two channels", "real, RC off", "real, n
     for c in ps.get("initContainers", []) + ps["containers"]:
         if any(KDIR in json.dumps(m) for m in c.get("volumeMounts", []) if m["name"] != "provider-keys"): bad.append(f"{tag}: {c['name']} mounts something else at {KDIR}")
         if c["name"] != "harness" and "assistant-provider-keys" in json.dumps(c): bad.append(f"{tag}: {c['name']} names the secret")
-    tag = f"provider keys: the SealedSecret is assistant-provider-keys in the release namespace (assistant), one encrypted key anthropic-api ({label})"
+    tag = f"provider keys: the SealedSecret is assistant-provider-keys in the release namespace (assistant), its encrypted keys anthropic-api and, once sealed, openrouter-api ({label})"
     s = r.get(SS)
     if not s: bad.append(f"{tag}: it does not render"); continue
     t, ns = s["spec"]["template"]["metadata"], ("assistant" if "namespace assistant" in label else "default")
     if s["metadata"]["name"] != "assistant-provider-keys" or t.get("name") != "assistant-provider-keys" or t.get("namespace") != ns: bad.append(f"{tag}: its template is {t}, want namespace {ns}")
     ed = s["spec"].get("encryptedData") or {}
-    if sorted(ed) != ["anthropic-api"] or not str(ed["anthropic-api"]).startswith("Ag"): bad.append(f"{tag}: its keys are {sorted(ed)}")
+    for x in key_gaps(ed): bad.append(f"{tag}: {x}")
     if "data" in s["spec"] or "stringData" in s["spec"]: bad.append(f"{tag}: it carries plain data")
 for label, path in zip(("harness off", "staging"), sys.argv[5:7]):
     if "assistant-provider-keys" in open(path).read() or "PROVIDER_KEYS_DIR" in open(path).read(): bad.append(f"provider keys: the {label} render names the secret or PROVIDER_KEYS_DIR")
+# prod renders without openrouter-api (its line, if values.prod.yaml holds one, left out of a copy) and with it (a stand-in
+# value set over the copy), and a key under another name is caught in the render
+base = tempfile.NamedTemporaryFile("w", suffix=".yaml")
+base.write(re.sub(r"(?m)^[ \t]+openrouter-api:.*\n?", "", open("helm/assistant/values.prod.yaml").read())); base.flush()
+def keyed(*a):
+    p = subprocess.run(["helm", "template", "helm/assistant", "-n", "assistant", "-f", "helm/assistant/values.yaml", "-f", base.name,
+                        "--set", "harness.phase=test", "--set", "claude.rcLines=true", *a], capture_output=True, text=True)
+    if p.returncode != 0: bad.append(f"provider keys: prod's values with {a} fail the render: {p.stderr.strip()[-200:]!r}"); return {}
+    return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(p.stdout) if d}
+def sealed(r): return ((r.get(SS) or {}).get("spec") or {}).get("encryptedData") or {}
+with_it, without_it = keyed("--set", "sealedSecret.providerKeys.openrouter-api=AgFAKE"), keyed()
+for what, r, want in (("with openrouter-api sealed", with_it, KEYS), ("without openrouter-api", without_it, KEYS[:1])):
+    if sorted(sealed(r)) != want or key_gaps(sealed(r)): bad.append(f"provider keys: prod {what} renders the keys {sorted(sealed(r))} ({key_gaps(sealed(r))}), want {want}")
+if with_it.get(H) != without_it.get(H) or not with_it.get(H): bad.append("provider keys: the harness pod differs with and without openrouter-api sealed")
+for other in ("openrouter", "openai-api"):
+    if not key_gaps(sealed(keyed("--set", f"sealedSecret.providerKeys.{other}=AgFAKE"))): bad.append(f"provider keys: a key named {other} in prod's values passes")
+# the names are the built core's: its per-token providers read exactly these keys
+NW = os.environ.get("NAILA_WORKTREE", "")
+ROSTER = f"{NW}/packages/harness/dist/providers/roster.js"
+if NW and os.path.isfile(ROSTER):
+    q = subprocess.run(["node", "--input-type=module", "-e", "const r = await import(process.argv[1]); process.stdout.write(JSON.stringify(r.PROVIDERS.filter((p) => p.credential.kind === 'secret').map((p) => p.credential.key).sort()))", ROSTER], capture_output=True, text=True)
+    if q.returncode != 0 or json.loads(q.stdout or "null") != KEYS: bad.append(f"provider keys: the built core's secret credential keys are {(q.stdout or q.stderr).strip()[-200:]}, want {KEYS}")
+else: print("NOTICE: NAILA_WORKTREE has no built dist: the sealed key names were not compared with naila's roster")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("provider keys: assistant-provider-keys sealed (strict: its name, assistant), mounted 0440 read-only at /run/provider-keys by the harness container alone; none with harness off or in staging; no harness-pod container listens on 443")
+print("provider keys: assistant-provider-keys sealed (strict: its name, assistant; anthropic-api, and openrouter-api with or without), mounted 0440 read-only at /run/provider-keys by the harness container alone; none with harness off or in staging; the pod reaches the public internet on 443 and no container of it listens there")
 PY
 # Pure core phase 3 Task 12: the services the core enables (harness.services) as HARNESS_SERVICES, {"version":1,"services":
 # {"<id>":{"writeCredentials":[…]}}} for each enabled service (naila services/config.ts parseServicesConfig; the lists equal
@@ -3618,10 +3673,10 @@ PROFILE = {"timeZone": "Asia/Jakarta", "quietUntil": "07:00", "currency": {"code
 PLACES = [{"conversation": c, "channel": "discord", "ref": r} for c, r in (("naila", "1566334318752567368"), ("pool", "1566334486054961293"))]
 # the web channel (2026-12-01): each permanent role and the pool, by its own id
 PLACES += [{"conversation": c, "channel": "web", "ref": c} for c in ("naila", "pool", "finance-bookkeeper", "finance-advisor", "ops-oncall", "trader")]
-# plan 7a Task 17: setup spec 3 adds the budgets (the API's monthly budget and per-run cap, 5 and 1 since brain pool
-# Task 16; no daily alert until Task 19) and the provider settings (the owner-scope roles' session
+# plan 7a Task 17: setup spec 3 adds the budgets (each paid provider's monthly budget and per-run cap: the API's 5 and 1
+# since brain pool Task 16, OpenRouter's 10 and 1; no daily alert until Task 19) and the provider settings (the owner-scope roles' session
 # resume on the subscription; no cacheTtl, no subscription cap)
-BUDGETS = {"providers": {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}}, "roles": {}, "liveChecks": {}}
+BUDGETS = {"providers": {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}, "openrouter": {"monthlyUsd": 10, "runCapUsd": 1}}, "roles": {}, "liveChecks": {}}
 PSETTINGS = {"claude-subscription": {"resume": {"roles": ["naila", "finance-bookkeeper", "finance-advisor", "ops-oncall"], "maxInputTokens": 100000, "maxIdleMinutes": 55}}}
 # file actions Task 17: setup spec 4 adds the files settings, the chart defaults of naila Task 3's fixture (desk.ttlHours 24:
 # call 1), checked against that fixture below when NAILA_WORKTREE is set
@@ -4640,23 +4695,28 @@ bad = []
 
 # the setups are version 6 (3 until file actions Task 17 and plan 7b Task 18, 4 until plan 7b's rebase onto file actions: the
 # files settings and the memory, each checked in its own block; 5 until the practice trader's Task 10) with the budgets and the provider settings production ships
-API = {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}}
+API = {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}, "openrouter": {"monthlyUsd": 10, "runCapUsd": 1}}   # the two paid providers
 OWNER = ["naila", "finance-bookkeeper", "finance-advisor", "ops-oncall"]
 BUDGETS = {"providers": API, "roles": {}, "liveChecks": {}}
 PSETTINGS = {"claude-subscription": {"resume": {"roles": OWNER, "maxInputTokens": 100000, "maxIdleMinutes": 55}}}
-tag = 'the prod render\'s budgets.providers equal {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}}, its provider settings resume the owner roles'
+tag = f"the prod render's budgets.providers equal {json.dumps(API)}, its provider settings resume the owner roles"
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = setup(r) or {}
     if s.get("version") != 6: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 6")   # 3 until file actions Task 17 and plan 7b Task 18, 4 until the rebase, 5 until the practice trader's Task 10
     if s.get("budgets") != BUDGETS: bad.append(f"{tag}: the {label} budgets are {s.get('budgets')!r}, want {BUDGETS!r}")
     if s.get("providerSettings") != PSETTINGS: bad.append(f"{tag}: the {label} provider settings are {s.get('providerSettings')!r}, want {PSETTINGS!r}")
     if "cacheTtl" in json.dumps(s.get("providerSettings")): bad.append(f"{tag}: the {label} provider settings set a cacheTtl (the 1h default stays until the verdict)")
-    if any("runCapUsd" in (b or {}) or "monthlyUsd" in (b or {}) for p_, b in ((s.get("budgets") or {}).get("providers") or {}).items() if p_ != "anthropic-api"): bad.append(f"{tag}: the {label} budgets cap or budget another provider than the API (the subscription's cap stays unset)")
-# the two numbers by name, in the chart's default (staging's values set no budget) and in production's (brain pool Task 16)
+    if any("runCapUsd" in (b or {}) or "monthlyUsd" in (b or {}) for p_, b in ((s.get("budgets") or {}).get("providers") or {}).items() if p_ not in API): bad.append(f"{tag}: the {label} budgets cap or budget another provider than the two paid ones (the subscription's cap stays unset)")
+# the numbers by name, in the chart's default (staging's values set no budget) and in production's (brain pool Task 16)
 for label, r in (("default (staging values, harness on)", staging_on), ("prod", prod)):
-    api = ((((setup(r) or {}).get("budgets") or {}).get("providers") or {}).get("anthropic-api")) or {}
-    for k, v in (("monthlyUsd", 5), ("runCapUsd", 1)):
-        if api.get(k) != v: bad.append(f"{tag}: the {label} render's anthropic-api {k} is {api.get(k)!r}, want {v}")
+    for p_, want in API.items():
+        got = ((((setup(r) or {}).get("budgets") or {}).get("providers") or {}).get(p_)) or {}
+        for k, v in want.items():
+            if got.get(k) != v: bad.append(f"{tag}: the {label} render's {p_} {k} is {got.get(k)!r}, want {v}")
+# the two are the built core's per-token providers: one with no budget never runs
+if HAVE:
+    q = subprocess.run(["node", "--input-type=module", "-e", "const r = await import(process.argv[1]); process.stdout.write(JSON.stringify(r.PROVIDERS.filter((p) => p.cost.basis === 'per-token').map((p) => p.id).sort()))", f"{DIST}/providers/roster.js"], capture_output=True, text=True)
+    if q.returncode != 0 or json.loads(q.stdout or "null") != sorted(API): bad.append(f"{tag}: the built core's per-token providers are {(q.stdout or q.stderr).strip()[-200:]}, want {sorted(API)}")
 # Task 3 recorded resume on, and its compaction point needs no lower cap: the 100000 holds under half of it, or the off switch
 if HAVE:
     q = subprocess.run(["node", "--input-type=module", "-e", "const m = await import(process.argv[1]); process.stdout.write(JSON.stringify({ resume: m.CC_FEATURES.resume, autoAt: m.CC_FEATURES.compaction.autoAt, autoOff: m.CC_FEATURES.compaction.autoOff !== null }))", FEATURES], capture_output=True, text=True)
@@ -4689,7 +4749,7 @@ def econ(r, mutate=""):
             for k, v in r[cm]["data"].items(): open(os.path.join(d, k), "w").write(v)
         return subprocess.run(["node", "--input-type=module", "-e", ECON, DIST, d, mutate], capture_output=True, text=True)
     finally: shutil.rmtree(d)
-WANT_ECON = "economy: anthropic-api monthly $5.00 cap $1.00; resume claude-subscription: naila, finance-bookkeeper, finance-advisor, ops-oncall (max 100000 input tokens, idle 55 min)"
+WANT_ECON = "economy: anthropic-api monthly $5.00 cap $1.00; openrouter monthly $10.00 cap $1.00; resume claude-subscription: naila, finance-bookkeeper, finance-advisor, ops-oncall (max 100000 input tokens, idle 55 min)"
 if HAVE:
     for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
         p = econ(r)
@@ -4717,7 +4777,9 @@ for what, args, says in (
         ("a role without its alert", sj("harness.budgets.roles", {"naila": {}}), "harness.budgets.roles.naila.dailyAlertUsd must be a number"),
         ("the live checks' alert as text", sj("harness.budgets.liveChecks", {"dailyAlertUsd": "x"}), "harness.budgets.liveChecks.dailyAlertUsd must be a number"),
         ("a monthly budget as text", sj("harness.budgets.providers.anthropic-api.monthlyUsd", "100"), "harness.budgets.providers.anthropic-api.monthlyUsd must be a number"),
-        ("a run cap as a boolean", sj("harness.budgets.providers.anthropic-api.runCapUsd", True), "harness.budgets.providers.anthropic-api.runCapUsd must be a number")):
+        ("a run cap as a boolean", sj("harness.budgets.providers.anthropic-api.runCapUsd", True), "harness.budgets.providers.anthropic-api.runCapUsd must be a number"),
+        ("OpenRouter's monthly budget as text", sj("harness.budgets.providers.openrouter.monthlyUsd", "10"), "harness.budgets.providers.openrouter.monthlyUsd must be a number"),
+        ("OpenRouter's run cap as a boolean", sj("harness.budgets.providers.openrouter.runCapUsd", True), "harness.budgets.providers.openrouter.runCapUsd must be a number")):
     p = render(*args)
     if p.returncode == 0 or says not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-300:]!r}, want the render to fail saying {says!r}")
 
@@ -4743,7 +4805,7 @@ def spend_gaps(r, want):
         if not a.get("summary") or not a.get("description"): out.append(f"{x.get('alert')} lacks a summary or a description")
         for k, v in a.items():
             if re.search(r"discord|telegram|channel", v, re.I): out.append(f"{x.get('alert')} {k} names a channel: {v!r}")
-            if re.search(r"anthropic|subscription|\bmax\b|claude", v, re.I): out.append(f"{x.get('alert')} {k} names a provider: {v!r}")
+            if re.search(r"anthropic|openrouter|subscription|\bmax\b|claude", v, re.I): out.append(f"{x.get('alert')} {k} names a provider: {v!r}")
             if re.search(r"\$labels\.worker\b", v): out.append(f"{x.get('alert')} {k} names $labels.worker, which the sum drops")
         if "for" in x and x["for"] != "0m": out.append(f"{x.get('alert')} waits {x['for']} (a rolling 24h sum needs no wait)")
     return out
@@ -6223,16 +6285,18 @@ PY
 # prepare_accounts: account switch Task 7's section below):
 #  - prod renders HARNESS_PROVIDER_ACCOUNTS={"claude-subscription":["main","second"]} on the harness container, and the default
 #    (no accounts) {"claude-subscription":["main"]}; each of an unknown provider, an empty list, an uppercase id, a repeated id,
-#    a dashed id and 11 ids fails the render saying harness.providerAccounts (10 ids render); naila's built parseProviderAccounts
-#    reads the rendered value;
+#    a dashed id and 11 ids fails the render saying harness.providerAccounts (10 ids render), an unknown provider naming the
+#    three known ones; accounts of claude-subscription and of both paid providers render; naila's built parseProviderAccounts
+#    reads the rendered values;
 #  - account switch Task 8: harness.accountSwitch renders HARNESS_ACCOUNT_SWITCH only when non-empty (prod and the default
 #    none); claude-subscription, an unlisted active, a provider outside providerAccounts and a backup that is no bool each fail
-#    the render saying harness.accountSwitch; {anthropic-api:{active:b2,backup:true}} renders, and naila's built seedSettings
-#    reads the env;
+#    the render saying harness.accountSwitch; {anthropic-api:{active:b2,backup:true}, openrouter:{active:b2,backup:false}}
+#    renders, and naila's built seedSettings reads the env;
 #  - the prod, test-phase and staging renders differ from <git-ref>'s only in this plan's lists (HARNESS_PROVIDER_ACCOUNTS,
 #    HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the static settings, the harness login
 #    alerts) and the checksums, and, while <git-ref>'s setup holds the API's old budget, that budget alone (brain pool Task
-#    16); and, while <git-ref>'s login container has no TZ, that env alone (brain pool Task 15: the
+#    16), and, while <git-ref>'s setup budgets no OpenRouter, that budget alone, and, while <git-ref> seals no openrouter-api,
+#    that encrypted key alone (the provider keys block above holds which keys may render); and, while <git-ref>'s login container has no TZ, that env alone (brain pool Task 15: the
 #    harness container's own entry, so the login page shows times in the owner's zone); and, while <git-ref> renders setup 5,
 #    the setup's version (6 since the practice trader's Task 10); and, while <git-ref> has no trader, the practice trader's
 #    additions alone (without_trader): its role in harness-workers.json, its two jobs and web place in harness-setup.json,
@@ -6264,8 +6328,19 @@ for what, val_ in (("an unknown provider", {"nope": ["a"]}), ("an empty list", {
                    ("11 ids", {"claude-subscription": [f"a{i}" for i in range(11)]}), ("a list that is no list", {"claude-subscription": "a"})):
     p = render("--set-json", "harness.providerAccounts=" + json.dumps(val_))
     if p.returncode == 0 or "harness.providerAccounts" not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-160:]!r}, want a failed render saying harness.providerAccounts")
-p = render("--set-json", 'harness.providerAccounts={"anthropic-api":["x"],"claude-subscription":["main","second"]}')
-if p.returncode != 0: bad.append(f"{tag}: both providers' accounts failed the render: {p.stderr.strip()[-200:]!r}")
+for bad_id in ("nope", "openrouter-api", "openai"):   # a key name is no provider id
+    p = render("--set-json", "harness.providerAccounts=" + json.dumps({bad_id: ["a"]}))
+    says = f'unknown provider "{bad_id}" (claude-subscription, anthropic-api or openrouter)'
+    if p.returncode == 0 or says not in p.stderr: bad.append(f"{tag}: {bad_id}: exit {p.returncode} {p.stderr.strip()[-200:]!r}, want a failed render saying {says!r}")
+ALL = {"anthropic-api": ["x"], "claude-subscription": ["main", "second"], "openrouter": ["main", "second"]}
+p = render("--set-json", "harness.providerAccounts=" + json.dumps(ALL))
+if p.returncode != 0: bad.append(f"{tag}: the three providers' accounts failed the render: {p.stderr.strip()[-200:]!r}")
+elif os.path.isfile(f"{DIST}/providers/accounts.js"):
+    JS = ("const [dist, raw] = process.argv.slice(1); const a = await import(`${dist}/providers/accounts.js`); const r = await import(`${dist}/providers/roster.js`); "
+          "const t = a.parseProviderAccounts(raw, r.PROVIDERS); console.log(JSON.stringify(a.accountProviders(t, r.PROVIDERS).map((p) => [p.id, p.credential.key ?? p.credential.account])))")
+    q = subprocess.run(["node", "--input-type=module", "-e", JS, DIST, env(objs(p), "HARNESS_PROVIDER_ACCOUNTS") or ""], capture_output=True, text=True)
+    want = [["claude-subscription-second", "second"], ["openrouter-second", "openrouter-api-second"]]
+    if q.returncode != 0 or sorted(json.loads(q.stdout or "[]")) != want: bad.append(f"{tag}: naila's accountProviders reads the rendered accounts as {(q.stdout or q.stderr).strip()[-200:]!r}, want {want}")
 p = render("--set-json", "harness.providerAccounts=" + json.dumps({"claude-subscription": [f"a{i}" for i in range(10)]}))
 if p.returncode != 0: bad.append(f"{tag}: 10 ids failed the render: {p.stderr.strip()[-200:]!r}")
 # account switch Task 8: harness.accountSwitch
@@ -6273,13 +6348,13 @@ tag = "harness.accountSwitch"
 if env(prod, "HARNESS_ACCOUNT_SWITCH") is not None: bad.append(f"{tag}: prod sets HARNESS_ACCOUNT_SWITCH")
 p = render("--set", "harness.phase=test", "--set-json", "harness.providerAccounts={}")
 if p.returncode == 0 and env(objs(p), "HARNESS_ACCOUNT_SWITCH") is not None: bad.append(f"{tag}: the default render sets HARNESS_ACCOUNT_SWITCH")
-API = {"anthropic-api": ["main", "b2"], "claude-subscription": ["main", "second"]}
+API = {"anthropic-api": ["main", "b2"], "claude-subscription": ["main", "second"], "openrouter": ["main", "b2"]}
 for what, sw in (("claude-subscription", {"claude-subscription": {"active": "main", "backup": True}}), ("an unlisted active", {"anthropic-api": {"active": "zz", "backup": True}}),
                  ("a provider not in providerAccounts", {"nope": {"active": "main", "backup": True}}), ("a backup of 'yes'", {"anthropic-api": {"active": "b2", "backup": "yes"}}),
                  ("no backup", {"anthropic-api": {"active": "b2"}}), ("an entry that is no map", {"anthropic-api": "b2"})):
     p = render("--set-json", "harness.providerAccounts=" + json.dumps(API), "--set-json", "harness.accountSwitch=" + json.dumps(sw))
     if p.returncode == 0 or "harness.accountSwitch" not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-160:]!r}, want a failed render saying harness.accountSwitch")
-SW = {"anthropic-api": {"active": "b2", "backup": True}}
+SW = {"anthropic-api": {"active": "b2", "backup": True}, "openrouter": {"active": "b2", "backup": False}}
 p = render("--set-json", "harness.providerAccounts=" + json.dumps(API), "--set-json", "harness.accountSwitch=" + json.dumps(SW))
 if p.returncode != 0: bad.append(f"{tag}: {SW} failed the render: {p.stderr.strip()[-200:]!r}")
 else:
@@ -6290,7 +6365,7 @@ else:
               "const r = await import(`${dist}/providers/roster.js`); console.log(JSON.stringify(s.seedSettings(a.parseProviderAccounts(table, r.PROVIDERS), sw, r.PROVIDERS)))")
         q = subprocess.run(["node", "--input-type=module", "-e", JS, DIST, pgot, got], capture_output=True, text=True)
         g = json.loads(q.stdout or "null") if q.returncode == 0 else None
-        if g is None or g.get("anthropic-api", {}).get("active") != "b2" or g["anthropic-api"].get("backup") is not True: bad.append(f"{tag}: naila's seedSettings reads the rendered env as {(q.stdout or q.stderr).strip()[-200:]!r}")
+        if g is None or g.get("anthropic-api", {}).get("active") != "b2" or g["anthropic-api"].get("backup") is not True or g.get("openrouter", {}).get("active") != "b2": bad.append(f"{tag}: naila's seedSettings reads the rendered env as {(q.stdout or q.stderr).strip()[-200:]!r}")
     else: print("NOTICE: NAILA_WORKTREE has no built dist: seedSettings was not run on the rendered HARNESS_ACCOUNT_SWITCH")
 tag = "harness.providerAccounts"
 if os.path.isfile(f"{DIST}/providers/accounts.js"):
@@ -6385,6 +6460,37 @@ def with_ref_budget(now, then):
     new, old = (f'"anthropic-api":{{"monthlyUsd":{m},"runCapUsd":{c}}}' for m, c in ((5, 1), (100, 5)))
     a_, b_ = (((x.get(HC) or {}).get("data") or {}).get("harness-setup.json", "") for x in (now, then))
     if a_.count(new) == 1 and b_.count(old) == 1: now[HC]["data"]["harness-setup.json"] = a_.replace(new, old)
+def without_openrouter_budget(now, then):
+    """OpenRouter (the second paid provider): `now`'s setup without its budget (10 a month, 1 a run), once, when `then`'s
+    setup names no openrouter; the rest of the setup is compared."""
+    own = ',"openrouter":{"monthlyUsd":10,"runCapUsd":1}'
+    a_, b_ = (((x.get(HC) or {}).get("data") or {}).get("harness-setup.json", "") for x in (now, then))
+    if a_.count(own) == 1 and b_ and '"openrouter"' not in b_: now[HC]["data"]["harness-setup.json"] = a_.replace(own, "")
+def without_openrouter_key(now, then):
+    """OpenRouter: `now`'s sealed provider keys without openrouter-api, when `then` seals none; the other keys are compared."""
+    K = ("SealedSecret", "assistant-provider-keys")
+    if K in now and K in then and "openrouter-api" not in then[K]["spec"]["encryptedData"]: now[K]["spec"]["encryptedData"].pop("openrouter-api", None)
+# proof on copies: each of OpenRouter's two allowances takes its one declared addition out against a `then` without it, and
+# leaves everything else to the comparison
+_own, _set = ',"openrouter":{"monthlyUsd":10,"runCapUsd":1}', prod[HC]["data"]["harness-setup.json"]
+_cut = _set.replace(_own, "")
+_ten, _api = _set.replace('"monthlyUsd":10,', '"monthlyUsd":100,'), _set.replace('"monthlyUsd":5,', '"monthlyUsd":6,')
+if _set.count(_own) != 1 or _ten == _set or _api == _set: bad.append("OpenRouter's budget allowance: its proof finds no budgets to bend in prod's setup")
+for what, now_, then_, want in (("as declared", _set, _cut, _cut), ("against a setup that budgets openrouter", _set, _ten, _set),
+                                ("with another figure", _ten, _cut, _ten), ("beside another change", _api, _cut, _api.replace(_own, ""))):
+    a, b = copy.deepcopy(prod), copy.deepcopy(prod)
+    a[HC]["data"]["harness-setup.json"], b[HC]["data"]["harness-setup.json"] = now_, then_
+    without_openrouter_budget(a, b)
+    if a[HC]["data"]["harness-setup.json"] != want: bad.append(f"OpenRouter's budget allowance: {what}, it leaves another setup than it must")
+_K, _A, _O = ("SealedSecret", "assistant-provider-keys"), "anthropic-api", "openrouter-api"   # stand-in values only
+for what, now_, then_, want in (("as declared", {_A: "AgA", _O: "AgB"}, {_A: "AgA"}, {_A: "AgA"}),
+                                ("against a `then` that seals it", {_A: "AgA", _O: "AgB"}, {_A: "AgA", _O: "AgC"}, {_A: "AgA", _O: "AgB"}),
+                                ("beside another new key", {_A: "AgA", _O: "AgB", "openai-api": "AgC"}, {_A: "AgA"}, {_A: "AgA", "openai-api": "AgC"}),
+                                ("beside a changed key", {_A: "AgZ", _O: "AgB"}, {_A: "AgA"}, {_A: "AgZ"})):
+    a, b = copy.deepcopy(prod), copy.deepcopy(prod)
+    a[_K]["spec"]["encryptedData"], b[_K]["spec"]["encryptedData"] = dict(now_), dict(then_)
+    without_openrouter_key(a, b)
+    if a[_K]["spec"]["encryptedData"] != want: bad.append(f"OpenRouter's sealed key allowance: {what}, it leaves other keys than it must")
 # the practice trader, as it must render: each text taken out of this render is one of these, exactly
 CM_HARNESS_MD = "harness-CLAUDE.md"
 NAILA_LINE = ("- The trader (`trader`) is a practice trader with fake money: nobody can ask it or hand it anything. When the user raises it, point "
@@ -6436,10 +6542,12 @@ for what, more, stays in (("as rendered", "", False), ("bent", "A stray line.\n"
     without_trader(c, {})
     if ("harness-agent-trader.md" in c[CC]["data"]) != stays: bad.append(f"the practice trader's allowance: harness-agent-trader.md {what} is {'dropped' if stays else 'kept'}")
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
-    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), the login container's TZ, a setup 5's version, the API's budget, the practice trader's additions and the checksums"
+    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), the login container's TZ, a setup 5's version, the API's budget, OpenRouter's budget and sealed key, the practice trader's additions and the checksums"
     sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
     setup_at_5(sa, sb)
     without_login_tz(sa, sb)
+    without_openrouter_budget(sa, sb)
+    without_openrouter_key(sa, sb)
     with_ref_budget(sa, sb)
     without_trader(sa, sb)
     for k in sorted(set(sa) | set(sb)):

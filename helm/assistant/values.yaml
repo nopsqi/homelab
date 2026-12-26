@@ -38,7 +38,7 @@ harness:
   # test: the test budget (assistant-finance-test, finance.testServer) and the vault folder Harness-test only.
   # real: the real budget (assistant-finance) and the whole vault. Switch only on the user's explicit go.
   phase: test
-  # per provider, its accounts (the first is the provider's own login or key), 1 to 10 ids ^[a-z][a-z0-9]{0,15}$; for claude-subscription only the seed: the login page's accounts file (/home/claude/.claude-accounts/accounts.json) is the source of truth once it exists. The active account is for workers with no choice of their own: for claude-subscription the first id at the first start, then the login page's; for an API provider accountSwitch's, else the first id, at every start
+  # per provider (claude-subscription, anthropic-api or openrouter), its accounts (the first is the provider's own login or key), 1 to 10 ids ^[a-z][a-z0-9]{0,15}$; for claude-subscription only the seed: the login page's accounts file (/home/claude/.claude-accounts/accounts.json) is the source of truth once it exists. The active account is for workers with no choice of their own: for claude-subscription the first id at the first start, then the login page's; for an API provider accountSwitch's, else the first id, at every start
   providerAccounts: {}
   # per API provider: { active: <id>, backup: true|false }; default the first id, backup off. backup is no longer read as a switch (it changes nothing: no worker has a backup but its own), though an entry must still give it. claude-subscription's active account is set on the login page
   accountSwitch: {}
@@ -207,7 +207,10 @@ harness:
   # a PromQL expr). The core checks the rest at start (ranges, cents, providers it knows, what each adapter supports).
   budgets:
     providers:
-      anthropic-api: { monthlyUsd: 5, runCapUsd: 1 }   # one budget for all API keys together; a run stops at runCapUsd
+      # One budget per paid provider, for all of its keys together; a run stops at its provider's runCapUsd.
+      anthropic-api: { monthlyUsd: 5, runCapUsd: 1 }
+      # An image older than OpenRouter refuses this budget and the core does not start: the chart goes back with the image (revert the promote merge).
+      openrouter: { monthlyUsd: 10, runCapUsd: 1 }
     roles: {}          # <permanent role>: { dailyAlertUsd: <usd> } — none until plan 7a Task 19
     liveChecks: {}     # { dailyAlertUsd: <usd> }
   # Per provider id (plan 7a, setup spec 3): cacheTtl (5m or 1h), the prompt-cache TTL its runs ask for, left out so Claude
@@ -431,4 +434,4 @@ sealedSecret:
   ops: {}                  # MCP_SECRET
   harness: {}              # DISCORD_TOKEN GATEWAY_DISCORD_SECRET CORE_TOOLS_SECRET (assistant-harness-secret; harness.enabled)
   claude: {}               # MCP_FINANCE_TOKEN MCP_FINANCE_READ_TOKEN MCP_FINANCE_TEST_TOKEN MCP_FINANCE_TEST_READ_TOKEN MCP_OPS_TOKEN (same values as the tool servers' MCP_SECRET)
-  providerKeys: {}         # anthropic-api: the API providers' keys (assistant-provider-keys, strict scope; harness.enabled), mounted at /run/provider-keys
+  providerKeys: {}         # anthropic-api, openrouter-api: the paid providers' keys (assistant-provider-keys, strict scope; harness.enabled), mounted at /run/provider-keys

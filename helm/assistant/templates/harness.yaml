@@ -130,14 +130,14 @@
 {{- $test := eq $h.phase "test" }}
 {{- if not (has $h.phase (list "test" "real")) }}{{ fail (printf "harness.phase must be test or real, got %q" $h.phase) }}{{ end }}
 {{- if not .Values.claude.enabled }}{{ fail "harness.enabled needs claude.enabled: the harness pod reads the assistant-claude ConfigMap" }}{{ end }}
-{{- /* The providers' accounts (harness.providerAccounts, multi-account): per provider (claude-subscription or anthropic-api) its
+{{- /* The providers' accounts (harness.providerAccounts, multi-account): per provider (claude-subscription, anthropic-api or openrouter) its
        ids in order, 1 to 10, each ^[a-z][a-z0-9]{0,15}$ and none twice (naila providers/accounts.ts parseProviderAccounts
        refuses the same at start). The core gets them as HARNESS_PROVIDER_ACCOUNTS (compact JSON), always with claude-subscription
        (its list is the login page's seed: the accounts file is the source of truth once it exists). */}}
 {{- $pa := $h.providerAccounts | default dict }}
 {{- if not (kindIs "map" $pa) }}{{ fail "harness.providerAccounts: must be a map of provider to its list of account ids" }}{{ end }}
 {{- range $prov, $ids := $pa }}
-{{- if not (has $prov (list "claude-subscription" "anthropic-api")) }}{{ fail (printf "harness.providerAccounts: unknown provider %q (claude-subscription or anthropic-api)" $prov) }}{{ end }}
+{{- if not (has $prov (list "claude-subscription" "anthropic-api" "openrouter")) }}{{ fail (printf "harness.providerAccounts: unknown provider %q (claude-subscription, anthropic-api or openrouter)" $prov) }}{{ end }}
 {{- if not (kindIs "slice" $ids) }}{{ fail (printf "harness.providerAccounts: %s must be a list of account ids" $prov) }}{{ end }}
 {{- if or (lt (len $ids) 1) (gt (len $ids) 10) }}{{ fail (printf "harness.providerAccounts: %s lists %d accounts, want 1 to 10" $prov (len $ids)) }}{{ end }}
 {{- if ne (len (uniq $ids)) (len $ids) }}{{ fail (printf "harness.providerAccounts: %s lists an account id twice" $prov) }}{{ end }}
@@ -850,7 +850,7 @@ spec:
         # The desk (file actions): what file actions make, one folder per worker, swept after harness.files.desk.ttlHours and
         # gone with the pod. 2Gi holds desk.totalQuotaMiB plus the largest job's output cap (the render checks it).
         - { name: files-desk, emptyDir: { sizeLimit: 2Gi } }
-        # The API providers' keys (assistant-provider-keys, sealed: one key per provider, e.g. anthropic-api), read by the core
+        # The paid providers' keys (assistant-provider-keys, sealed: one key per provider, anthropic-api and openrouter-api), read by the core
         # alone (naila providers/keys.ts: a regular file others can't read, one line). Optional: without the Secret, or without
         # a provider's key in it, the core logs that provider can't run and starts anyway. root:1000 0440 (fsGroup): every
         # container is in group 1000, so what keeps the others out is that only the harness container mounts it; and the static
@@ -1015,7 +1015,7 @@ spec:
     {{- end }}
 {{- if .Values.networkPolicy.enabled }}
 ---
-# Out: DNS, the internet on 443 (Anthropic, Discord, npm for the CLI install, Cloudflare Access keys), this phase's finance
+# Out: DNS, the internet on 443 (Anthropic, OpenRouter, Discord, npm for the CLI install, Cloudflare Access keys), this phase's finance
 # server (harness.services.finance) and the ops server (harness.services.cluster); with neither, no rule for them at all
 # (a rule whose `to` is empty would admit every destination). In: only the login page and a gateway's port (gateway.port,
 # the web channel's) from cloudflared, the login

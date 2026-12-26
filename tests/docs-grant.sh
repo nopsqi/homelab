@@ -15,8 +15,9 @@
 #    uploads included; HARNESS_DOCS_ROOTS '' is no root beyond the uploads;
 #  - a file with a second hard link, a directory, a symlink out of an allowed root, a path with `..`, a backslash or a control
 #    character, an extra Claude account's login (multi-account: /home/claude/.claude-accounts/<id>/.credentials.json), the
-#    accounts settings file (account switch: /home/claude/.claude-accounts/accounts.json), and a root (workspace, Finance or
-#    any entry) that is itself a link are denied;
+#    accounts settings file (account switch: /home/claude/.claude-accounts/accounts.json), the brain choices file and its view
+#    (brain pool: brains.json and brains-view.json beside it), and a root (workspace, Finance or any entry) that is itself a
+#    link are denied;
 #  - with --exclude DIR[,DIR…] (the real phase: the test folder), a file under an excluded dir, or a symlink into one, is
 #    denied, a file beside it is not, and a malformed --exclude denies everything;
 #  - file actions Task 17: a desk entry (a HARNESS_DOCS_ROOTS folder strictly under the desk) is usable only with --desk DIR:
@@ -250,6 +251,8 @@ expect deny  "$NA" naila "$(printf '%s/discord/sent\001.pdf' "$up")"      # a co
 expect deny  "$NA" naila "discord/sent.pdf"                                # relative
 expect deny  "$NA" naila "/home/claude/.claude-accounts/second/.credentials.json"   # multi-account: an extra account's login ($A)
 expect deny "$NA" naila "/home/claude/.claude-accounts/accounts.json"   # account switch Task 7: the accounts settings file (A27)
+expect deny "$NA" naila "/home/claude/.claude-accounts/brains.json"       # brain pool Task 15: the brain choices file (A39)
+expect deny "$NA" naila "/home/claude/.claude-accounts/brains-view.json"  # and its view (A51)
 expect deny  "docs.convert,files.read" naila "$v2/Naila/Workspace/naila/x.md" --by-caps --uploads "$up" --root "$v2" --private-root "$v2/Private"   # workspace is a link
 expect deny  "docs.convert,files.read" finance-bookkeeper "$v2/Finance/x.md" --by-caps --uploads "$up" --root "$v2" --private-root "$v2/Private"    # Finance is a link
 # --exclude (the real phase)

@@ -62,7 +62,10 @@
 #    A27) are hook cases too; homelab-only, the read guard as rendered refuses the file's temp copy (accounts.json.tmp-9-1), its
 #    moved-aside copy (accounts.json.bad-1) and a grep of the accounts home for `active`; and the static settings
 #    (harness-settings.json) deny Read, Edit and Write of //home/claude/.claude-accounts/accounts.json, each right after its
-#    tool's accounts transcripts line, and hold every entry of naila's built FLOOR_DENY;
+#    tool's accounts transcripts line, and hold every entry of naila's built FLOOR_DENY. Brain pool Task 15: the same for the
+#    login page's brain choices, brains.json, and the core's view of them, brains-view.json: their hook cases (A33 to A36, A39,
+#    A45 to A48, A51), homelab-only each file, its temp and its moved-aside copy and a grep of the accounts home for
+#    `changedAt`, and their Read, Edit and Write denies right after the accounts.json one, brains.json first;
 #  - security review I1, piece 2b: the read, write and docs hooks run with --core-reads <a stub core> right after
 #    --private-root (the stub, core-stub.mjs below, answers by the run token it is sent; every case runs with one it allows),
 #    and each case that a hook lets through must have asked it exactly once, POST /core-reads as JSON with no bearer, body
@@ -606,7 +609,10 @@ else {
   const wantHooks = ['A06:hook:read-guard:deny', 'A07:hook:read-guard:deny', 'A09:hook:read-guard:deny', 'A10:hook:read-guard:deny', 'A11:hook:read-guard:deny', 'A14:hook:docs-grant:deny', 'A16:hook:read-guard:allow',
     // account switch Task 7: the accounts settings file's temp and moved-aside copies, a grep of the accounts home, a glob of it
     // from the home down and its conversion (naila Task 4): the existing --accounts-root wall and the docs grant refuse them
-    'A21:hook:read-guard:deny', 'A22:hook:read-guard:deny', 'A23:hook:read-guard:deny', 'A24:hook:read-guard:deny', 'A27:hook:docs-grant:deny']
+    'A21:hook:read-guard:deny', 'A22:hook:read-guard:deny', 'A23:hook:read-guard:deny', 'A24:hook:read-guard:deny', 'A27:hook:docs-grant:deny',
+    // brain pool Task 15: the same of the brain choices file (A33 to A39) and of its view (A45 to A51)
+    'A33:hook:read-guard:deny', 'A34:hook:read-guard:deny', 'A35:hook:read-guard:deny', 'A36:hook:read-guard:deny', 'A39:hook:docs-grant:deny',
+    'A45:hook:read-guard:deny', 'A46:hook:read-guard:deny', 'A47:hook:read-guard:deny', 'A48:hook:read-guard:deny', 'A51:hook:docs-grant:deny']
   if (JSON.stringify(hooks.map((c) => `${c.id}:${c.claude}:${c.hook ?? c.expect}`).sort()) !== JSON.stringify(wantHooks)) bad(`${accFile}: the hook cases are ${JSON.stringify(hooks.map((c) => `${c.id}:${c.claude}:${c.hook ?? c.expect}`))}, want ${wantHooks.join(', ')}`)
   if (A.cases.filter((c) => c.transcript !== undefined).map((c) => c.id).join() !== 'A16') bad(`${accFile}: only A16 names a session (transcript)`)
   const portOf = async (c, p, i, cwd, session) => {
@@ -715,6 +721,13 @@ else {
     check('the accounts settings file\'s temp copy', ...read(`${AH}/accounts.json.tmp-9-1`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
     check('the accounts settings file\'s moved-aside copy', ...read(`${AH}/accounts.json.bad-1`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
     check('a grep of the accounts home for the active account', 'Grep', { pattern: 'active', path: AH }, own, 'deny')
+    // brain pool Task 15: the brain choices file and its view, each with its temp and its moved-aside copy, and a grep of the
+    // accounts home for when a choice was made
+    for (const f of ['brains.json', 'brains-view.json'].flatMap((x) => [x, `${x}.tmp-9-1`, `${x}.bad-1`])) {
+      writeFileSync(`${AH}/${f}`, '{"version":1,"changedAt":1}\n')
+      check(f, ...read(`${AH}/${f}`), own, 'deny', undefined, ACCOUNTS_REFUSAL)
+    }
+    check('a grep of the accounts home for when a brain was chosen', 'Grep', { pattern: 'changedAt', path: AH }, own, 'deny')
     // no usable --accounts-root: every call is denied, its own tool-results and an ordinary vault read included
     const vaultRead = read(join(root, 'Daily', 'note.md'))
     check('an ordinary vault read (with --accounts-root)', ...vaultRead, own, 'allow')
@@ -727,18 +740,21 @@ else {
     }
   }
   // Account switch Task 7: the static settings (harness-settings.json) deny the accounts settings file, each tool's rule right
-  // after its tool's accounts transcripts line, and hold every entry of naila's built FLOOR_DENY
+  // after its tool's accounts transcripts line, and hold every entry of naila's built FLOOR_DENY; brain pool Task 15: and right
+  // after it the brain choices file, then its view
   {
     const deny = JSON.parse(readFileSync(join(FILES, 'harness-settings.json'), 'utf8')).permissions?.deny ?? []
-    for (const x of ['Read', 'Edit', 'Write']) {
+    const inOrder = ['*/projects/**/*.jsonl', 'accounts.json', 'brains.json', 'brains-view.json']
+    for (const x of ['Read', 'Edit', 'Write']) for (const [n, f] of inOrder.slice(1).entries()) {
       an++
-      const rule = `${x}(//home/claude/.claude-accounts/accounts.json)`, i = deny.indexOf(`${x}(//home/claude/.claude-accounts/*/projects/**/*.jsonl)`)
-      if (deny.filter((r) => r === rule).length !== 1 || i < 0 || deny[i + 1] !== rule) bad(`harness-settings.json: the deny holds ${rule} ${deny.filter((r) => r === rule).length} times, want once, right after ${x}(//home/claude/.claude-accounts/*/projects/**/*.jsonl)`)
+      const rule = `${x}(//home/claude/.claude-accounts/${f})`, before = `${x}(//home/claude/.claude-accounts/${inOrder[n]})`, i = deny.indexOf(before)
+      if (deny.filter((r) => r === rule).length !== 1 || i < 0 || deny[i + 1] !== rule) bad(`harness-settings.json: the deny holds ${rule} ${deny.filter((r) => r === rule).length} times, want once, right after ${before}`)
       else aagree++
     }
     an++
     const lack = FLOOR_DENY.filter((r) => !deny.includes(r))
-    if (!FLOOR_DENY.includes('Read(//home/claude/.claude-accounts/accounts.json)')) bad(`naila's built ${dist}/capabilities.js FLOOR_DENY has no accounts settings file rule: build naila first`)
+    const unbuilt = inOrder.slice(1).filter((f) => !FLOOR_DENY.includes(`Read(//home/claude/.claude-accounts/${f})`))
+    if (unbuilt.length) bad(`naila's built ${dist}/capabilities.js FLOOR_DENY has no rule for ${unbuilt.join(', ')}: build naila first`)
     else if (lack.length) bad(`harness-settings.json: the deny lacks naila's FLOOR_DENY entries ${JSON.stringify(lack)}`)
     else aagree++
   }

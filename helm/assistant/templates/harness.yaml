@@ -811,6 +811,7 @@ spec:
           command: ["node", "/naila/packages/login-web/dist/server.js"]
           env:
             - { name: HOME, value: /home/claude }
+            - { name: TZ, value: {{ .Values.tz | quote }} }   # the harness container's: the page shows reset times in it
             - { name: BASE_PATH, value: /harness }
             - { name: POD_ROLE, value: harness }
             - { name: LOGIN_ACCOUNTS, value: {{ join "," $csa | quote }} }   # the seed of the login page's accounts file (the file wins once it exists); the home volume it mounts holds .claude-accounts

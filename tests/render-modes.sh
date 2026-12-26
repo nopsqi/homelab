@@ -153,7 +153,7 @@
 #  propose_place_change after a web search), harness-start.sh and the checksum, and the built core refuses <git-ref>'s setup 1
 #  naming the chart (skipped with a notice once <git-ref> renders setup 2; against a setup 2 <git-ref>, Task 16's: but for the setup's places and the
 #  harness checksum).
-# Then the token economy (plan 7a Task 17, setup spec 3): harness.budgets (the API's 100/5 from naila 74d97f5, no daily
+# Then the token economy (plan 7a Task 17, setup spec 3): harness.budgets (the API's 5 a month and 1 a run, no daily
 #  alert) and harness.providerSettings (the owner roles resume; no cacheTtl) render into the setup, naila's built parseSetup
 #  and checkEconomy accept it, a non-permanent role and a non-number value fail the render, the spend rules render only for
 #  an alert value set, harness-start dies unless the installed CLI is the image's CC_VERSION (claude.version is the built
@@ -185,7 +185,8 @@
 #  notice once <git-ref> renders setup 5).
 # Then the brain pool (Task 15): the static settings deny Read, Edit and Write of the brain choices file and its view
 #  (brains.json, brains-view.json in the accounts home); harness-start dies on an image without brain-file.js, and its floor
-#  check on a harness-settings.json from before the two files; the login container has the harness container's TZ.
+#  check on a harness-settings.json from before the two files; the login container has the harness container's TZ; and
+#  (Task 16) the API's budget is 5 a month and 1 a run, and the login alerts speak of the accounts workers use.
 # Then the practice trader (fake money only): role trader, permanent and standing alone, after ops-oncall and in no workers[];
 #  its ceiling is the nine trading tools, calculate and the eight core tools every role has (no ask_worker, web, file, vault or
 #  budget tool); its texts say practice money, a beginner's plain words, one decision a day, holding among them, and that
@@ -2675,7 +2676,7 @@ for label, r, gws in (("prod", test, {"discord", "web"}), ("two channels", two, 
         for k, v in x.get("annotations", {}).items():
             if "discord" in v.lower(): bad.append(f"{tag}: {x['alert']} {k} names Discord ({label})")
     lo = next((x for x in rs if x["alert"] == "NailaHarnessLoggedOut"), {})
-    if not lo.get("annotations", {}).get("description", "").startswith("The workers can't answer."): bad.append(f"{tag}: NailaHarnessLoggedOut says {lo.get('annotations', {}).get('description')!r}")
+    if not lo.get("annotations", {}).get("description", "").startswith("A Claude account that workers use is logged out: {{ $labels.account }}."): bad.append(f"{tag}: NailaHarnessLoggedOut says {lo.get('annotations', {}).get('description')!r}")
 
 # The core's run metrics (plan 4 Task 6): its own Service and ServiceMonitor, so the scrape's job label is
 # assistant-harness-core (P8); 3102 open to monitoring only; alerts scoped by that job (Ruling 13).
@@ -3617,10 +3618,10 @@ PROFILE = {"timeZone": "Asia/Jakarta", "quietUntil": "07:00", "currency": {"code
 PLACES = [{"conversation": c, "channel": "discord", "ref": r} for c, r in (("naila", "1566334318752567368"), ("pool", "1566334486054961293"))]
 # the web channel (2026-12-01): each permanent role and the pool, by its own id
 PLACES += [{"conversation": c, "channel": "web", "ref": c} for c in ("naila", "pool", "finance-bookkeeper", "finance-advisor", "ops-oncall", "trader")]
-# plan 7a Task 17: setup spec 3 adds the budgets (the API's monthly budget and per-run cap, moved unchanged from naila
-# 74d97f5's providers/roster.ts; no daily alert until Task 19) and the provider settings (the owner-scope roles' session
+# plan 7a Task 17: setup spec 3 adds the budgets (the API's monthly budget and per-run cap, 5 and 1 since brain pool
+# Task 16; no daily alert until Task 19) and the provider settings (the owner-scope roles' session
 # resume on the subscription; no cacheTtl, no subscription cap)
-BUDGETS = {"providers": {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}, "roles": {}, "liveChecks": {}}
+BUDGETS = {"providers": {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}}, "roles": {}, "liveChecks": {}}
 PSETTINGS = {"claude-subscription": {"resume": {"roles": ["naila", "finance-bookkeeper", "finance-advisor", "ops-oncall"], "maxInputTokens": 100000, "maxIdleMinutes": 55}}}
 # file actions Task 17: setup spec 4 adds the files settings, the chart defaults of naila Task 3's fixture (desk.ttlHours 24:
 # call 1), checked against that fixture below when NAILA_WORKTREE is set
@@ -4594,7 +4595,7 @@ PY
 # Plan 7a Task 17 (promote 2): setup spec 3, the budgets and the provider settings, both sides, and the image's Claude Code
 # probe paired with the chart's CLI:
 #  - the prod, test-phase and staging (harness on) setups are version 3 with harness.budgets (the API's monthly budget and
-#    per-run cap, naila 74d97f5's providers/roster.ts:36 numbers, unchanged; no daily alert) and harness.providerSettings (the
+#    per-run cap, 5 and 1 since brain pool Task 16; no daily alert) and harness.providerSettings (the
 #    owner-scope subscription roles resume, at most 100000 input tokens, idle at most 55 minutes; no cacheTtl), and naila's
 #    built parseSetup and checkEconomy (NAILA_WORKTREE; the providers, the roster and the adapter features as main.ts hands
 #    them) accept them;
@@ -4639,11 +4640,11 @@ bad = []
 
 # the setups are version 6 (3 until file actions Task 17 and plan 7b Task 18, 4 until plan 7b's rebase onto file actions: the
 # files settings and the memory, each checked in its own block; 5 until the practice trader's Task 10) with the budgets and the provider settings production ships
-API = {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}
+API = {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}}
 OWNER = ["naila", "finance-bookkeeper", "finance-advisor", "ops-oncall"]
 BUDGETS = {"providers": API, "roles": {}, "liveChecks": {}}
 PSETTINGS = {"claude-subscription": {"resume": {"roles": OWNER, "maxInputTokens": 100000, "maxIdleMinutes": 55}}}
-tag = 'the prod render\'s budgets.providers equal {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}, its provider settings resume the owner roles'
+tag = 'the prod render\'s budgets.providers equal {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}}, its provider settings resume the owner roles'
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = setup(r) or {}
     if s.get("version") != 6: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 6")   # 3 until file actions Task 17 and plan 7b Task 18, 4 until the rebase, 5 until the practice trader's Task 10
@@ -4651,12 +4652,11 @@ for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("s
     if s.get("providerSettings") != PSETTINGS: bad.append(f"{tag}: the {label} provider settings are {s.get('providerSettings')!r}, want {PSETTINGS!r}")
     if "cacheTtl" in json.dumps(s.get("providerSettings")): bad.append(f"{tag}: the {label} provider settings set a cacheTtl (the 1h default stays until the verdict)")
     if any("runCapUsd" in (b or {}) or "monthlyUsd" in (b or {}) for p_, b in ((s.get("budgets") or {}).get("providers") or {}).items() if p_ != "anthropic-api"): bad.append(f"{tag}: the {label} budgets cap or budget another provider than the API (the subscription's cap stays unset)")
-# the numbers are the ones naila 74d97f5 held in PROVIDERS (providers/roster.ts:36), the API's budget and cap moved unchanged
-if NW and subprocess.run(["git", "-C", NW, "cat-file", "-e", "74d97f5:packages/harness/src/providers/roster.ts"], capture_output=True).returncode == 0:
-    src = subprocess.run(["git", "-C", NW, "show", "74d97f5:packages/harness/src/providers/roster.ts"], capture_output=True, text=True).stdout.splitlines()
-    m = re.search(r"cost: \{ basis: 'per-token', monthlyBudgetUsd: (\d+), runCostCapUsd: (\d+) \}", src[35]) if len(src) > 35 and src[34].strip().startswith("{ id: ANTHROPIC_API,") else None
-    if not m or {"monthlyUsd": int(m.group(1)), "runCapUsd": int(m.group(2))} != API["anthropic-api"]: bad.append(f"{tag}: naila 74d97f5's providers/roster.ts:35-36 is {src[34:36]!r}, not the API's entry with 100/5")
-else: print("NOTICE: NAILA_WORKTREE has no naila 74d97f5: the budgets were not compared with its providers/roster.ts")
+# the two numbers by name, in the chart's default (staging's values set no budget) and in production's (brain pool Task 16)
+for label, r in (("default (staging values, harness on)", staging_on), ("prod", prod)):
+    api = ((((setup(r) or {}).get("budgets") or {}).get("providers") or {}).get("anthropic-api")) or {}
+    for k, v in (("monthlyUsd", 5), ("runCapUsd", 1)):
+        if api.get(k) != v: bad.append(f"{tag}: the {label} render's anthropic-api {k} is {api.get(k)!r}, want {v}")
 # Task 3 recorded resume on, and its compaction point needs no lower cap: the 100000 holds under half of it, or the off switch
 if HAVE:
     q = subprocess.run(["node", "--input-type=module", "-e", "const m = await import(process.argv[1]); process.stdout.write(JSON.stringify({ resume: m.CC_FEATURES.resume, autoAt: m.CC_FEATURES.compaction.autoAt, autoOff: m.CC_FEATURES.compaction.autoOff !== null }))", FEATURES], capture_output=True, text=True)
@@ -4689,7 +4689,7 @@ def econ(r, mutate=""):
             for k, v in r[cm]["data"].items(): open(os.path.join(d, k), "w").write(v)
         return subprocess.run(["node", "--input-type=module", "-e", ECON, DIST, d, mutate], capture_output=True, text=True)
     finally: shutil.rmtree(d)
-WANT_ECON = "economy: anthropic-api monthly $100.00 cap $5.00; resume claude-subscription: naila, finance-bookkeeper, finance-advisor, ops-oncall (max 100000 input tokens, idle 55 min)"
+WANT_ECON = "economy: anthropic-api monthly $5.00 cap $1.00; resume claude-subscription: naila, finance-bookkeeper, finance-advisor, ops-oncall (max 100000 input tokens, idle 55 min)"
 if HAVE:
     for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
         p = econ(r)
@@ -4898,7 +4898,7 @@ if diffs and HAVE:
     finally: shutil.rmtree(d)
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("token economy: setup spec 3 carries the budgets (the API's 100/5, unchanged) and the provider settings (owner roles resume, no TTL)"
+print("token economy: setup spec 3 carries the budgets (the API's 5 a month and 1 a run) and the provider settings (owner roles resume, no TTL)"
       + (", naila's parseSetup and checkEconomy accept them" if HAVE else "") + "; bad roles and values fail the render; spend rules render only when set;"
       + " harness-start pairs with the image's CC_VERSION" + (" (claude.version is the built image's)" if HAVE else "") + "; no settings set a cache TTL"
       + (f"; the render is {ref}'s but for those" if diffs else ""))
@@ -6231,7 +6231,8 @@ PY
 #    reads the env;
 #  - the prod, test-phase and staging renders differ from <git-ref>'s only in this plan's lists (HARNESS_PROVIDER_ACCOUNTS,
 #    HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the static settings, the harness login
-#    alerts) and the checksums, and, while <git-ref>'s login container has no TZ, that env alone (brain pool Task 15: the
+#    alerts) and the checksums, and, while <git-ref>'s setup holds the API's old budget, that budget alone (brain pool Task
+#    16); and, while <git-ref>'s login container has no TZ, that env alone (brain pool Task 15: the
 #    harness container's own entry, so the login page shows times in the owner's zone); and, while <git-ref> renders setup 5,
 #    the setup's version (6 since the practice trader's Task 10); and, while <git-ref> has no trader, the practice trader's
 #    additions alone (without_trader): its role in harness-workers.json, its two jobs and web place in harness-setup.json,
@@ -6300,7 +6301,7 @@ if os.path.isfile(f"{DIST}/providers/accounts.js"):
 else: print("NOTICE: NAILA_WORKTREE has no built dist: parseProviderAccounts was not run on the rendered accounts")
 # prepare_accounts, as rendered: account switch Task 7's own section below (the image's account-dir command)
 # Multiple accounts Task 11, account switch Task 8: the login sidecar's LOGIN_ACCOUNTS and LOGIN_ACCOUNT_DIR, and the alerts that
-# follow the active account (call 13)
+# follow the accounts workers use (call 13; brain pool Task 16's texts)
 tag = "login accounts"
 def login_env(r, name):
     c = next(c for c in r[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "login")
@@ -6310,11 +6311,13 @@ AD_CMD = "/naila/packages/harness/dist/providers/claude-code/account-dir.js"
 J = 'job="assistant-harness-login"'
 WANT_RULES = {
     "NailaHarnessLoggedOut": (f"naila_claude_logged_in{{{J}}} == 0 and on (account) naila_claude_account_active{{{J}}} == 1", "10m", {"severity": "critical"},
-        {"summary": "The harness pod's Claude Code is logged out", "description": "The workers can't answer. Log in again at https://naila.nopsqi.dev/harness"}),
+        {"summary": "Claude account {{ $labels.account }} that workers use is logged out", "description": "A Claude account that workers use is logged out: {{ $labels.account }}. They can't answer. Log it in at https://naila.nopsqi.dev/harness"}),
     "NailaHarnessAccountLoggedOut": (f"naila_claude_logged_in{{{J}}} == 0 unless on (account) naila_claude_account_active{{{J}}} == 1", "10m", {"severity": "warning"},
-        {"summary": "Claude account {{ $labels.account }} of the harness pod is logged out", "description": "Naila can't switch or fail over to it. Log it in at https://naila.nopsqi.dev/harness"}),
+        {"summary": "Claude account {{ $labels.account }} of the harness pod is logged out", "description": "Claude account {{ $labels.account }} is logged out. No worker uses it as its brain now; it can't be a backup until it is logged in at https://naila.nopsqi.dev/harness"}),
     "NailaHarnessLoginMetricsMissing": (f"absent(naila_claude_logged_in{{{J}}}) or absent(naila_claude_account_active{{{J}}})", "15m", {"severity": "warning"},
         {"summary": "No login metrics from the harness pod's login sidecar", "description": "The assistant-harness pod's login container isn't being scraped, so a dead login would go unnoticed."}),
+    "NailaUsageLimit": ('sum by (namespace) (increase(naila_harness_runs_total{job="assistant-harness-core",outcome="limit"}[1h])) > 0', None, {"severity": "warning"},
+        {"summary": '{{ $value | printf "%.0f" }} harness runs stopped at the Claude usage limit in the last hour', "description": "A Claude account is at its usage limit; the workers on it without a backup can't answer until it resets (the login page shows which)."}),
 }
 def check_rules(r, what):
     rr = harness_rules(r)
@@ -6376,6 +6379,12 @@ def without_login_tz(now, then):
     if H not in now or H not in then or tz_entries(then, "login") or tz_entries(now, "login") != tz_entries(now, "harness"): return
     c = next(c for c in now[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "login")
     c["env"] = [e for e in c["env"] if e["name"] != "TZ"]
+def with_ref_budget(now, then):
+    """Brain pool Task 16: `now`'s setup with the API's budget as `then` holds it (100 a month, 5 a run), when `now` holds the
+    new one (5 and 1), each once; the rest of the setup is compared."""
+    new, old = (f'"anthropic-api":{{"monthlyUsd":{m},"runCapUsd":{c}}}' for m, c in ((5, 1), (100, 5)))
+    a_, b_ = (((x.get(HC) or {}).get("data") or {}).get("harness-setup.json", "") for x in (now, then))
+    if a_.count(new) == 1 and b_.count(old) == 1: now[HC]["data"]["harness-setup.json"] = a_.replace(new, old)
 # the practice trader, as it must render: each text taken out of this render is one of these, exactly
 CM_HARNESS_MD = "harness-CLAUDE.md"
 NAILA_LINE = ("- The trader (`trader`) is a practice trader with fake money: nobody can ask it or hand it anything. When the user raises it, point "
@@ -6427,10 +6436,11 @@ for what, more, stays in (("as rendered", "", False), ("bent", "A stray line.\n"
     without_trader(c, {})
     if ("harness-agent-trader.md" in c[CC]["data"]) != stays: bad.append(f"the practice trader's allowance: harness-agent-trader.md {what} is {'dropped' if stays else 'kept'}")
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
-    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), the login container's TZ, a setup 5's version, the practice trader's additions and the checksums"
+    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), the login container's TZ, a setup 5's version, the API's budget, the practice trader's additions and the checksums"
     sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
     setup_at_5(sa, sb)
     without_login_tz(sa, sb)
+    with_ref_budget(sa, sb)
     without_trader(sa, sb)
     for k in sorted(set(sa) | set(sb)):
         x, y = sa.get(k), sb.get(k)
@@ -6443,7 +6453,7 @@ for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("
         bad.append(f"{tag}: {k[0]}/{k[1]} differs{'' if x is not None and y is not None else ' (on one side only)'}")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("multiple accounts: prod renders HARNESS_PROVIDER_ACCOUNTS main+second and no HARNESS_ACCOUNT_SWITCH, the default main alone, bad lists and bad switches fail the render, an API switch renders and naila reads it; the sidecar has LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR and the harness container's TZ and the three rules follow the active account; the render is " + ref + "'s but for those")
+print("multiple accounts: prod renders HARNESS_PROVIDER_ACCOUNTS main+second and no HARNESS_ACCOUNT_SWITCH, the default main alone, bad lists and bad switches fail the render, an API switch renders and naila reads it; the sidecar has LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR and the harness container's TZ; the three login rules and the usage limit's speak of the accounts workers use; the render is " + ref + "'s but for those")
 PY
 
 # Account switch Task 7: harness-start prepares every listed Claude account with the image's account-dir command (naila Task

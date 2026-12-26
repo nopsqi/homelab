@@ -131,7 +131,7 @@
 {{- if not (has $h.phase (list "test" "real")) }}{{ fail (printf "harness.phase must be test or real, got %q" $h.phase) }}{{ end }}
 {{- if not .Values.claude.enabled }}{{ fail "harness.enabled needs claude.enabled: the harness pod reads the assistant-claude ConfigMap" }}{{ end }}
 {{- /* The providers' accounts (harness.providerAccounts, multi-account): per provider (claude-subscription or anthropic-api) its
-       ids in failover order, 1 to 10, each ^[a-z][a-z0-9]{0,15}$ and none twice (naila providers/accounts.ts parseProviderAccounts
+       ids in order, 1 to 10, each ^[a-z][a-z0-9]{0,15}$ and none twice (naila providers/accounts.ts parseProviderAccounts
        refuses the same at start). The core gets them as HARNESS_PROVIDER_ACCOUNTS (compact JSON), always with claude-subscription
        (its list is the login page's seed: the accounts file is the source of truth once it exists). */}}
 {{- $pa := $h.providerAccounts | default dict }}
@@ -149,7 +149,7 @@
 {{- $csa := index $pa "claude-subscription" | default (list "main") }}
 {{- $pae := deepCopy $pa }}
 {{- $_ := set $pae "claude-subscription" $csa }}
-{{- /* harness.accountSwitch (account switch): per API provider its active account and automatic-backup switch, the core's
+{{- /* harness.accountSwitch (account switch): per API provider its active account and backup switch (which changes nothing now), the core's
        HARNESS_ACCOUNT_SWITCH (naila seedSettings refuses the same at start). A claude-subscription's is set on the login page. */}}
 {{- $sw := $h.accountSwitch | default dict }}
 {{- if not (kindIs "map" $sw) }}{{ fail "harness.accountSwitch: must be a map of provider to its active account and backup switch" }}{{ end }}
@@ -659,7 +659,7 @@ spec:
             - { name: FILES_SOCKET, value: /run/files-sock/files.sock }   # where the core reaches the files sidecar
             - { name: HARNESS_PROVIDER_ACCOUNTS, value: {{ toJson $pae | quote }} }   # per provider its accounts (claude-subscription's are the login page's seed); harness-start.sh prepares each extra Claude account's dir
             {{- if $sw }}
-            - { name: HARNESS_ACCOUNT_SWITCH, value: {{ toJson $sw | quote }} }   # an API provider's active account and backup switch
+            - { name: HARNESS_ACCOUNT_SWITCH, value: {{ toJson $sw | quote }} }   # an API provider's active account (its backup switch changes nothing now)
             {{- end }}
             - { name: PROVIDER_KEYS_DIR, value: /run/provider-keys }    # the API providers' keys, one file each; none: that provider can't run
             - { name: HARNESS_HANDBOOKS_BASE, value: /config/handbooks }   # the handbooks' Git base (workers by plan call 14): the core and prepare.js read it
@@ -907,9 +907,10 @@ spec:
 # sidecar's pod="harness" arrives as exported_pod). In this job, naila_remote_control_up is the core process (the
 # sidecar finds it by RESTART_MATCH). No token-expiry rule: no long-running claude process renews the token in this pod,
 # only the runs do, so an idle pod's token is expired as a matter of course; NailaHarnessLoggedOut covers a dead login.
-# Account switch (call 13): the ACTIVE account logged out is critical (the workers can't answer); any other account logged out
-# is a warning of its own (NailaHarnessAccountLoggedOut): naila can't switch or fail over to it. The login sidecar's
-# naila_claude_account_active marks the active one.
+# Brain pool: the login sidecar's naila_claude_account_active is 1 for every account a worker uses as its brain and for the
+# one of workers with no choice of their own, so more than one can be. Such an account logged out is critical
+# (NailaHarnessLoggedOut); any other listed account logged out is a warning of its own (NailaHarnessAccountLoggedOut): it
+# can't be a backup until it is logged in.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata: { name: assistant-harness-login, labels: { release: monitoring } }
@@ -922,15 +923,15 @@ spec:
           for: 10m
           labels: { severity: critical }
           annotations:
-            summary: "The harness pod's Claude Code is logged out"
-            description: "The workers can't answer. Log in again at https://naila.nopsqi.dev/harness"
+            summary: "Claude account {{ "{{" }} $labels.account {{ "}}" }} that workers use is logged out"
+            description: "A Claude account that workers use is logged out: {{ "{{" }} $labels.account {{ "}}" }}. They can't answer. Log it in at https://naila.nopsqi.dev/harness"
         - alert: NailaHarnessAccountLoggedOut
           expr: naila_claude_logged_in{job="assistant-harness-login"} == 0 unless on (account) naila_claude_account_active{job="assistant-harness-login"} == 1
           for: 10m
           labels: { severity: warning }
           annotations:
             summary: "Claude account {{ "{{" }} $labels.account {{ "}}" }} of the harness pod is logged out"
-            description: "Naila can't switch or fail over to it. Log it in at https://naila.nopsqi.dev/harness"
+            description: "Claude account {{ "{{" }} $labels.account {{ "}}" }} is logged out. No worker uses it as its brain now; it can't be a backup until it is logged in at https://naila.nopsqi.dev/harness"
         - alert: NailaHarnessDown
           expr: naila_remote_control_up{job="assistant-harness-login"} == 0
           for: 10m
@@ -972,7 +973,7 @@ spec:
           labels: { severity: warning }
           annotations:
             summary: '{{ "{{" }} $value | printf "%.0f" {{ "}}" }} harness runs stopped at the Claude usage limit in the last hour'
-            description: "The harness pod's Max login is at its usage limit; the workers can't answer until it resets (the owner is told when)."
+            description: "A Claude account is at its usage limit; the workers on it without a backup can't answer until it resets (the login page shows which)."
         # Only while the login sidecar sees the core running: NailaHarnessDown covers a stopped core, and
         # NailaHarnessLoginMetricsMissing a sidecar that isn't scraped.
         - alert: NailaCoreMetricsMissing

@@ -3030,7 +3030,7 @@ for _what, _f in (("a container port 443", lambda q: q["containers"][0].setdefau
                   ("--port 443 in args", lambda q: q["containers"][0].__setitem__("args", (q["containers"][0].get("args") or []) + ["--port 443"])),
                   ("hostNetwork", lambda q: q.__setitem__("hostNetwork", True))):
     if not listens_443(_with(_ps0, _f)): bad.append(f"no container in the harness pod listens on 443: the check misses {_what}")
-# the check bites: each way of losing the public 443 rule is found, on a copy of the test render
+# the check bites: each way of losing the public 443 rule is found, on a copy of the real-phase render
 _r0, _NP = load(sys.argv[2]), ("NetworkPolicy", "assistant-harness")
 def _public(q): return next(e for e in q[_NP]["spec"]["egress"] if any((t.get("ipBlock") or {}).get("cidr") == "0.0.0.0/0" for t in e.get("to") or []))
 if reaches_public_443(_r0):   # if not, the loop below says so

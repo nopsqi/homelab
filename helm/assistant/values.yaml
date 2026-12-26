@@ -38,7 +38,7 @@ harness:
   # test: the test budget (assistant-finance-test, finance.testServer) and the vault folder Harness-test only.
   # real: the real budget (assistant-finance) and the whole vault. Switch only on the user's explicit go.
   phase: test
-  # per provider, its accounts (the first is the provider's own login or key), 1 to 10 ids ^[a-z][a-z0-9]{0,15}$; for claude-subscription only the seed: the login page's accounts file (/home/claude/.claude-accounts/accounts.json) is the source of truth once it exists. The first start's active account (the first id, unless accountSwitch names another) is for workers with no choice of their own
+  # per provider, its accounts (the first is the provider's own login or key), 1 to 10 ids ^[a-z][a-z0-9]{0,15}$; for claude-subscription only the seed: the login page's accounts file (/home/claude/.claude-accounts/accounts.json) is the source of truth once it exists. The active account is for workers with no choice of their own: for claude-subscription the first id at the first start, then the login page's; for an API provider accountSwitch's, else the first id, at every start
   providerAccounts: {}
   # per API provider: { active: <id>, backup: true|false }; default the first id, backup off. backup is no longer read as a switch (it changes nothing: no worker has a backup but its own), though an entry must still give it. claude-subscription's active account is set on the login page
   accountSwitch: {}

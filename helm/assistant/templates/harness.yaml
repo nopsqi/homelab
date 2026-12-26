@@ -924,7 +924,7 @@ spec:
           labels: { severity: critical }
           annotations:
             summary: "Claude account {{ "{{" }} $labels.account {{ "}}" }} that workers use is logged out"
-            description: "A Claude account that workers use is logged out: {{ "{{" }} $labels.account {{ "}}" }}. They can't answer. Log it in at https://naila.nopsqi.dev/harness"
+            description: "A Claude account that workers use is logged out: {{ "{{" }} $labels.account {{ "}}" }}. Those without a backup can't answer. Log it in at https://naila.nopsqi.dev/harness"
         - alert: NailaHarnessAccountLoggedOut
           expr: naila_claude_logged_in{job="assistant-harness-login"} == 0 unless on (account) naila_claude_account_active{job="assistant-harness-login"} == 1
           for: 10m
@@ -972,8 +972,8 @@ spec:
           expr: sum by (namespace) (increase(naila_harness_runs_total{job="assistant-harness-core",outcome="limit"}[1h])) > 0
           labels: { severity: warning }
           annotations:
-            summary: '{{ "{{" }} $value | printf "%.0f" {{ "}}" }} harness runs stopped at the Claude usage limit in the last hour'
-            description: "A Claude account is at its usage limit; the workers on it without a backup can't answer until it resets (the login page shows which)."
+            summary: '{{ "{{" }} $value | printf "%.0f" {{ "}}" }} harness runs stopped at a usage limit or a spent budget in the last hour'
+            description: "A brain is at its usage limit, out of credits or over its monthly budget; the workers on it without a backup can't answer until it is free again (the login page shows which)."
         # Only while the login sidecar sees the core running: NailaHarnessDown covers a stopped core, and
         # NailaHarnessLoginMetricsMissing a sidecar that isn't scraped.
         - alert: NailaCoreMetricsMissing

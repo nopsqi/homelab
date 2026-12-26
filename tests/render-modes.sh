@@ -6311,13 +6311,13 @@ AD_CMD = "/naila/packages/harness/dist/providers/claude-code/account-dir.js"
 J = 'job="assistant-harness-login"'
 WANT_RULES = {
     "NailaHarnessLoggedOut": (f"naila_claude_logged_in{{{J}}} == 0 and on (account) naila_claude_account_active{{{J}}} == 1", "10m", {"severity": "critical"},
-        {"summary": "Claude account {{ $labels.account }} that workers use is logged out", "description": "A Claude account that workers use is logged out: {{ $labels.account }}. They can't answer. Log it in at https://naila.nopsqi.dev/harness"}),
+        {"summary": "Claude account {{ $labels.account }} that workers use is logged out", "description": "A Claude account that workers use is logged out: {{ $labels.account }}. Those without a backup can't answer. Log it in at https://naila.nopsqi.dev/harness"}),
     "NailaHarnessAccountLoggedOut": (f"naila_claude_logged_in{{{J}}} == 0 unless on (account) naila_claude_account_active{{{J}}} == 1", "10m", {"severity": "warning"},
         {"summary": "Claude account {{ $labels.account }} of the harness pod is logged out", "description": "Claude account {{ $labels.account }} is logged out. No worker uses it as its brain now; it can't be a backup until it is logged in at https://naila.nopsqi.dev/harness"}),
     "NailaHarnessLoginMetricsMissing": (f"absent(naila_claude_logged_in{{{J}}}) or absent(naila_claude_account_active{{{J}}})", "15m", {"severity": "warning"},
         {"summary": "No login metrics from the harness pod's login sidecar", "description": "The assistant-harness pod's login container isn't being scraped, so a dead login would go unnoticed."}),
     "NailaUsageLimit": ('sum by (namespace) (increase(naila_harness_runs_total{job="assistant-harness-core",outcome="limit"}[1h])) > 0', None, {"severity": "warning"},
-        {"summary": '{{ $value | printf "%.0f" }} harness runs stopped at the Claude usage limit in the last hour', "description": "A Claude account is at its usage limit; the workers on it without a backup can't answer until it resets (the login page shows which)."}),
+        {"summary": '{{ $value | printf "%.0f" }} harness runs stopped at a usage limit or a spent budget in the last hour', "description": "A brain is at its usage limit, out of credits or over its monthly budget; the workers on it without a backup can't answer until it is free again (the login page shows which)."}),
 }
 def check_rules(r, what):
     rr = harness_rules(r)

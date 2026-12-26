@@ -25,6 +25,11 @@ case "${HARNESS_PHASE:-}" in test|real) ;; *) die "HARNESS_PHASE must be test or
 # Each start prepares the extra Claude accounts with the image's account-dir command (prepare_accounts, below): the chart and
 # the image come together, so an image without it fails the start.
 [ -f "$ACCOUNT_DIR" ] || die "account-dir.js is missing: the image predates the account switch: deploy the image that ships with this chart, or roll both back (revert the promote merge)"
+# The brain choices file and its view (~/.claude-accounts/brains.json, which the login page writes, and brains-view.json, which
+# the core writes) and the denies that keep the runs out of both (harness-settings.json) come with the image that knows them. An
+# older chart with that image fails at the settings check below, by the image's FLOOR_DENY.
+BRAIN_FILE=/naila/packages/harness/dist/providers/brain-file.js
+[ -f "$BRAIN_FILE" ] || die "brain-file.js is missing: the image predates the brain pool: deploy the image that ships with this chart, or roll both back (revert the promote merge)"
 [ -f /config/harness-workers.json ] || die "/config/harness-workers.json is missing: this chart predates the worker spec"
 # The roles config (harness-workers.json version 6, workers by plan: the planned restart's settings, restart, and the texts'
 # limit, texts, beside plan 7b's summary trigger; since pure-core phase 5 every role permanent or temporary, a temporary one

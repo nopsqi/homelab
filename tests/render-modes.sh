@@ -153,7 +153,7 @@
 #  propose_place_change after a web search), harness-start.sh and the checksum, and the built core refuses <git-ref>'s setup 1
 #  naming the chart (skipped with a notice once <git-ref> renders setup 2; against a setup 2 <git-ref>, Task 16's: but for the setup's places and the
 #  harness checksum).
-# Then the token economy (plan 7a Task 17, setup spec 3): harness.budgets (the API's 100/5 from naila 74d97f5, no daily
+# Then the token economy (plan 7a Task 17, setup spec 3): harness.budgets (the API's 5 a month and 1 a run, no daily
 #  alert) and harness.providerSettings (the owner roles resume; no cacheTtl) render into the setup, naila's built parseSetup
 #  and checkEconomy accept it, a non-permanent role and a non-number value fail the render, the spend rules render only for
 #  an alert value set, harness-start dies unless the installed CLI is the image's CC_VERSION (claude.version is the built
@@ -183,6 +183,10 @@
 #  rebase: one check over the union of both lists; Task 8's block composes both changes too), and Task 8's change while
 #  <git-ref> renders roles spec 4, and the built core refuses <git-ref>'s setup 3 or 4 naming the chart (skipped with a
 #  notice once <git-ref> renders setup 5).
+# Then the brain pool (Task 15): the static settings deny Read, Edit and Write of the brain choices file and its view
+#  (brains.json, brains-view.json in the accounts home); harness-start dies on an image without brain-file.js, and its floor
+#  check on a harness-settings.json from before the two files; the login container has the harness container's TZ; and
+#  (Task 16) the API's budget is 5 a month and 1 a run, and the login alerts speak of the accounts workers use.
 # Then the practice trader (fake money only): role trader, permanent and standing alone, after ops-oncall and in no workers[];
 #  its ceiling is the nine trading tools, calculate and the eight core tools every role has (no ask_worker, web, file, vault or
 #  budget tool); its texts say practice money, a beginner's plain words, one decision a day, holding among them, and that
@@ -1462,6 +1466,24 @@ for ph, r in (("test", test), ("real", real)):
         p = subprocess.run(["node", "--input-type=module", "-e", f"const m = await import({json.dumps(real_caps)}); process.stdout.write(JSON.stringify(m.CORE_ALWAYS_TOOLS))"], capture_output=True, text=True)
         if p.returncode != 0 or json.loads(p.stdout or "null") != ALWAYS: bad.append(f"{tag3}: the built naila CORE_ALWAYS_TOOLS ({nw3}) differs from this file's copy: {(p.stdout or p.stderr)[:300]}")
         if (p := run_check(s, real_caps)).returncode != 0: bad.append(f"{tag3}: harness-start's check refuses the settings it wrote against naila's built capabilities.js: {p.stderr.strip()}")
+    # brain pool Task 15, the pairing's other direction: an image whose floor denies the brain choices file and its view, with
+    # the harness-settings.json from before them (this one without its six rules): the check above refuses it, naming the six
+    # and nothing else. The image is naila's built one, or without it this file's floor plus the six
+    BRAIN_RULES = [f"{x_}(//home/claude/.claude-accounts/{f_})" for x_ in ("Read", "Edit", "Write") for f_ in ("brains.json", "brains-view.json")]
+    r_old = copy.deepcopy(r); cm_old = r_old[("ConfigMap", "assistant-claude")]["data"]
+    hs_old = json.loads(cm_old["harness-settings.json"])
+    hs_old["permissions"]["deny"] = [x_ for x_ in hs_old["permissions"]["deny"] if x_ not in BRAIN_RULES]
+    cm_old["harness-settings.json"] = json.dumps(hs_old, indent=2)
+    s_old, err = patched_settings(r_old, ph)
+    new_image = real_caps if nw3 and os.path.isfile(real_caps) else None
+    if new_image is None:
+        open(fm, "w").write(f"export const FLOOR_DENY = {json.dumps(FLOOR_DENY + BRAIN_RULES)}\n"); new_image = fm
+    if err: bad.append(f"{tag}: brain pool: the older chart's settings: {err}")
+    else:
+        open(os.path.join(d, "harness-settings.json"), "w").write(cm_old["harness-settings.json"])
+        p, want_ = run_check(s_old, new_image), "harness-start: the runs' settings do not deny the floor: " + ", ".join(BRAIN_RULES)
+        if p.returncode != 2 or p.stderr.strip() != want_: bad.append(f"{tag}: brain pool: the image that writes the brain files, with the settings file from before them: exit {p.returncode} {p.stderr.strip()[-600:]!r}, want exit 2 and {want_!r}")
+        open(os.path.join(d, "harness-settings.json"), "w").write(data["harness-settings.json"])
     # phase 2: CLAUDE_STATIC_LAYER. An image without it (older than the chart) fails the start, as does a layer the settings
     # don't hold: a deny entry missing, or a layer hook's tool hooked by anything but one command matching its regex.
     tag2 = f"{tag}: CLAUDE_STATIC_LAYER"
@@ -2654,7 +2676,7 @@ for label, r, gws in (("prod", test, {"discord", "web"}), ("two channels", two, 
         for k, v in x.get("annotations", {}).items():
             if "discord" in v.lower(): bad.append(f"{tag}: {x['alert']} {k} names Discord ({label})")
     lo = next((x for x in rs if x["alert"] == "NailaHarnessLoggedOut"), {})
-    if not lo.get("annotations", {}).get("description", "").startswith("The workers can't answer."): bad.append(f"{tag}: NailaHarnessLoggedOut says {lo.get('annotations', {}).get('description')!r}")
+    if not lo.get("annotations", {}).get("description", "").startswith("A Claude account that workers use is logged out: {{ $labels.account }}."): bad.append(f"{tag}: NailaHarnessLoggedOut says {lo.get('annotations', {}).get('description')!r}")
 
 # The core's run metrics (plan 4 Task 6): its own Service and ServiceMonitor, so the scrape's job label is
 # assistant-harness-core (P8); 3102 open to monitoring only; alerts scoped by that job (Ruling 13).
@@ -3501,13 +3523,13 @@ for ph, now_, then_ in (("test", test, srt), ("real", real, srr)):
     t_ = t_.replace(at_[0], at_[0] + "".join(f'{ind_}"{x}(//run/{f_}/**)",\n' for f_ in ("files-token", "files-sock") for x in ("Read", "Edit", "Write")))
     # multi-account Task 8: and the static deny's account lines, each tool's five after its .claude/projects line and the accounts home's Edit and Write after
     # Write(//home/claude/.claude/**) (the floor's, naila Task 7); account switch Task 7: and each tool's accounts settings file
-    # line after its five (naila Task 4)
+    # line after its five (naila Task 4); brain pool Task 15: and after it the brain choices file's and its view's
     AH_ = "//home/claude/.claude-accounts"
     for x_ in ("Read", "Edit", "Write"):
         k_ = f'      "{x_}(//home/claude/.claude/projects/**/*.jsonl)",\n'
         if t_.count(k_) < 1: bad.append(f"{tag}: the ref's settings have no {x_} projects deny ({ph} phase)"); continue
         i_ = t_.rindex(k_) + len(k_)   # the harness file's line is the last (the RC settings carry the same deny first)
-        t_ = t_[:i_] + "".join(f'      "{x_}({AH_}/*/{f_})",\n' for f_ in (".credentials.json", "agents/**", "settings.json", ".claude.json", "projects/**/*.jsonl")) + f'      "{x_}({AH_}/accounts.json)",\n' + t_[i_:]
+        t_ = t_[:i_] + "".join(f'      "{x_}({AH_}/*/{f_})",\n' for f_ in (".credentials.json", "agents/**", "settings.json", ".claude.json", "projects/**/*.jsonl")) + "".join(f'      "{x_}({AH_}/{f_})",\n' for f_ in ("accounts.json", "brains.json", "brains-view.json")) + t_[i_:]
     k_ = '      "Write(//home/claude/.claude/**)",\n'
     if t_.count(k_) != 1: bad.append(f"{tag}: the ref's settings have {t_.count(k_)} Write(.claude/**) denies ({ph} phase)")
     else: t_ = t_.replace(k_, k_ + f'      "Edit({AH_}/**)",\n      "Write({AH_}/**)",\n')
@@ -3596,10 +3618,10 @@ PROFILE = {"timeZone": "Asia/Jakarta", "quietUntil": "07:00", "currency": {"code
 PLACES = [{"conversation": c, "channel": "discord", "ref": r} for c, r in (("naila", "1566334318752567368"), ("pool", "1566334486054961293"))]
 # the web channel (2026-12-01): each permanent role and the pool, by its own id
 PLACES += [{"conversation": c, "channel": "web", "ref": c} for c in ("naila", "pool", "finance-bookkeeper", "finance-advisor", "ops-oncall", "trader")]
-# plan 7a Task 17: setup spec 3 adds the budgets (the API's monthly budget and per-run cap, moved unchanged from naila
-# 74d97f5's providers/roster.ts; no daily alert until Task 19) and the provider settings (the owner-scope roles' session
+# plan 7a Task 17: setup spec 3 adds the budgets (the API's monthly budget and per-run cap, 5 and 1 since brain pool
+# Task 16; no daily alert until Task 19) and the provider settings (the owner-scope roles' session
 # resume on the subscription; no cacheTtl, no subscription cap)
-BUDGETS = {"providers": {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}, "roles": {}, "liveChecks": {}}
+BUDGETS = {"providers": {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}}, "roles": {}, "liveChecks": {}}
 PSETTINGS = {"claude-subscription": {"resume": {"roles": ["naila", "finance-bookkeeper", "finance-advisor", "ops-oncall"], "maxInputTokens": 100000, "maxIdleMinutes": 55}}}
 # file actions Task 17: setup spec 4 adds the files settings, the chart defaults of naila Task 3's fixture (desk.ttlHours 24:
 # call 1), checked against that fixture below when NAILA_WORKTREE is set
@@ -4573,7 +4595,7 @@ PY
 # Plan 7a Task 17 (promote 2): setup spec 3, the budgets and the provider settings, both sides, and the image's Claude Code
 # probe paired with the chart's CLI:
 #  - the prod, test-phase and staging (harness on) setups are version 3 with harness.budgets (the API's monthly budget and
-#    per-run cap, naila 74d97f5's providers/roster.ts:36 numbers, unchanged; no daily alert) and harness.providerSettings (the
+#    per-run cap, 5 and 1 since brain pool Task 16; no daily alert) and harness.providerSettings (the
 #    owner-scope subscription roles resume, at most 100000 input tokens, idle at most 55 minutes; no cacheTtl), and naila's
 #    built parseSetup and checkEconomy (NAILA_WORKTREE; the providers, the roster and the adapter features as main.ts hands
 #    them) accept them;
@@ -4618,11 +4640,11 @@ bad = []
 
 # the setups are version 6 (3 until file actions Task 17 and plan 7b Task 18, 4 until plan 7b's rebase onto file actions: the
 # files settings and the memory, each checked in its own block; 5 until the practice trader's Task 10) with the budgets and the provider settings production ships
-API = {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}
+API = {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}}
 OWNER = ["naila", "finance-bookkeeper", "finance-advisor", "ops-oncall"]
 BUDGETS = {"providers": API, "roles": {}, "liveChecks": {}}
 PSETTINGS = {"claude-subscription": {"resume": {"roles": OWNER, "maxInputTokens": 100000, "maxIdleMinutes": 55}}}
-tag = 'the prod render\'s budgets.providers equal {"anthropic-api": {"monthlyUsd": 100, "runCapUsd": 5}}, its provider settings resume the owner roles'
+tag = 'the prod render\'s budgets.providers equal {"anthropic-api": {"monthlyUsd": 5, "runCapUsd": 1}}, its provider settings resume the owner roles'
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = setup(r) or {}
     if s.get("version") != 6: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 6")   # 3 until file actions Task 17 and plan 7b Task 18, 4 until the rebase, 5 until the practice trader's Task 10
@@ -4630,12 +4652,11 @@ for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("s
     if s.get("providerSettings") != PSETTINGS: bad.append(f"{tag}: the {label} provider settings are {s.get('providerSettings')!r}, want {PSETTINGS!r}")
     if "cacheTtl" in json.dumps(s.get("providerSettings")): bad.append(f"{tag}: the {label} provider settings set a cacheTtl (the 1h default stays until the verdict)")
     if any("runCapUsd" in (b or {}) or "monthlyUsd" in (b or {}) for p_, b in ((s.get("budgets") or {}).get("providers") or {}).items() if p_ != "anthropic-api"): bad.append(f"{tag}: the {label} budgets cap or budget another provider than the API (the subscription's cap stays unset)")
-# the numbers are the ones naila 74d97f5 held in PROVIDERS (providers/roster.ts:36), the API's budget and cap moved unchanged
-if NW and subprocess.run(["git", "-C", NW, "cat-file", "-e", "74d97f5:packages/harness/src/providers/roster.ts"], capture_output=True).returncode == 0:
-    src = subprocess.run(["git", "-C", NW, "show", "74d97f5:packages/harness/src/providers/roster.ts"], capture_output=True, text=True).stdout.splitlines()
-    m = re.search(r"cost: \{ basis: 'per-token', monthlyBudgetUsd: (\d+), runCostCapUsd: (\d+) \}", src[35]) if len(src) > 35 and src[34].strip().startswith("{ id: ANTHROPIC_API,") else None
-    if not m or {"monthlyUsd": int(m.group(1)), "runCapUsd": int(m.group(2))} != API["anthropic-api"]: bad.append(f"{tag}: naila 74d97f5's providers/roster.ts:35-36 is {src[34:36]!r}, not the API's entry with 100/5")
-else: print("NOTICE: NAILA_WORKTREE has no naila 74d97f5: the budgets were not compared with its providers/roster.ts")
+# the two numbers by name, in the chart's default (staging's values set no budget) and in production's (brain pool Task 16)
+for label, r in (("default (staging values, harness on)", staging_on), ("prod", prod)):
+    api = ((((setup(r) or {}).get("budgets") or {}).get("providers") or {}).get("anthropic-api")) or {}
+    for k, v in (("monthlyUsd", 5), ("runCapUsd", 1)):
+        if api.get(k) != v: bad.append(f"{tag}: the {label} render's anthropic-api {k} is {api.get(k)!r}, want {v}")
 # Task 3 recorded resume on, and its compaction point needs no lower cap: the 100000 holds under half of it, or the off switch
 if HAVE:
     q = subprocess.run(["node", "--input-type=module", "-e", "const m = await import(process.argv[1]); process.stdout.write(JSON.stringify({ resume: m.CC_FEATURES.resume, autoAt: m.CC_FEATURES.compaction.autoAt, autoOff: m.CC_FEATURES.compaction.autoOff !== null }))", FEATURES], capture_output=True, text=True)
@@ -4668,7 +4689,7 @@ def econ(r, mutate=""):
             for k, v in r[cm]["data"].items(): open(os.path.join(d, k), "w").write(v)
         return subprocess.run(["node", "--input-type=module", "-e", ECON, DIST, d, mutate], capture_output=True, text=True)
     finally: shutil.rmtree(d)
-WANT_ECON = "economy: anthropic-api monthly $100.00 cap $5.00; resume claude-subscription: naila, finance-bookkeeper, finance-advisor, ops-oncall (max 100000 input tokens, idle 55 min)"
+WANT_ECON = "economy: anthropic-api monthly $5.00 cap $1.00; resume claude-subscription: naila, finance-bookkeeper, finance-advisor, ops-oncall (max 100000 input tokens, idle 55 min)"
 if HAVE:
     for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
         p = econ(r)
@@ -4877,7 +4898,7 @@ if diffs and HAVE:
     finally: shutil.rmtree(d)
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("token economy: setup spec 3 carries the budgets (the API's 100/5, unchanged) and the provider settings (owner roles resume, no TTL)"
+print("token economy: setup spec 3 carries the budgets (the API's 5 a month and 1 a run) and the provider settings (owner roles resume, no TTL)"
       + (", naila's parseSetup and checkEconomy accept them" if HAVE else "") + "; bad roles and values fail the render; spend rules render only when set;"
       + " harness-start pairs with the image's CC_VERSION" + (" (claude.version is the built image's)" if HAVE else "") + "; no settings set a cache TTL"
       + (f"; the render is {ref}'s but for those" if diffs else ""))
@@ -6210,9 +6231,12 @@ PY
 #    reads the env;
 #  - the prod, test-phase and staging renders differ from <git-ref>'s only in this plan's lists (HARNESS_PROVIDER_ACCOUNTS,
 #    HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the static settings, the harness login
-#    alerts) and the checksums, and, while <git-ref> renders setup 5, the setup's version (6 since the practice
-#    trader's Task 10); and, while <git-ref> has no trader, the practice trader's additions alone (without_trader): its
-#    role in harness-workers.json, its two jobs and web place in harness-setup.json, its request key, its instructions,
+#    alerts) and the checksums, and, while <git-ref>'s setup holds the API's old budget, that budget alone (brain pool Task
+#    16); and, while <git-ref>'s login container has no TZ, that env alone (brain pool Task 15: the
+#    harness container's own entry, so the login page shows times in the owner's zone); and, while <git-ref> renders setup 5,
+#    the setup's version (6 since the practice trader's Task 10); and, while <git-ref> has no trader, the practice trader's
+#    additions alone (without_trader): its role in harness-workers.json, its two jobs and web place in harness-setup.json,
+#    its request key, its instructions,
 #    naila's one line and the trading service in HARNESS_SERVICES. The rest is <git-ref>'s, byte for byte.
 python3 - "$ref" "$tmp/prod.yaml" "$tmp/prod-ref.yaml" "$tmp/new.yaml" "$tmp/old-harness.yaml" "$tmp/staging.yaml" "$tmp/staging-ref.yaml" <<'PY'
 import sys, yaml, json, os, re, subprocess, copy, tempfile, shutil, stat
@@ -6277,7 +6301,7 @@ if os.path.isfile(f"{DIST}/providers/accounts.js"):
 else: print("NOTICE: NAILA_WORKTREE has no built dist: parseProviderAccounts was not run on the rendered accounts")
 # prepare_accounts, as rendered: account switch Task 7's own section below (the image's account-dir command)
 # Multiple accounts Task 11, account switch Task 8: the login sidecar's LOGIN_ACCOUNTS and LOGIN_ACCOUNT_DIR, and the alerts that
-# follow the active account (call 13)
+# follow the accounts workers use (call 13; brain pool Task 16's texts)
 tag = "login accounts"
 def login_env(r, name):
     c = next(c for c in r[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "login")
@@ -6287,11 +6311,13 @@ AD_CMD = "/naila/packages/harness/dist/providers/claude-code/account-dir.js"
 J = 'job="assistant-harness-login"'
 WANT_RULES = {
     "NailaHarnessLoggedOut": (f"naila_claude_logged_in{{{J}}} == 0 and on (account) naila_claude_account_active{{{J}}} == 1", "10m", {"severity": "critical"},
-        {"summary": "The harness pod's Claude Code is logged out", "description": "The workers can't answer. Log in again at https://naila.nopsqi.dev/harness"}),
+        {"summary": "Claude account {{ $labels.account }} that workers use is logged out", "description": "A Claude account that workers use is logged out: {{ $labels.account }}. Those without a backup can't answer. Log it in at https://naila.nopsqi.dev/harness"}),
     "NailaHarnessAccountLoggedOut": (f"naila_claude_logged_in{{{J}}} == 0 unless on (account) naila_claude_account_active{{{J}}} == 1", "10m", {"severity": "warning"},
-        {"summary": "Claude account {{ $labels.account }} of the harness pod is logged out", "description": "Naila can't switch or fail over to it. Log it in at https://naila.nopsqi.dev/harness"}),
+        {"summary": "Claude account {{ $labels.account }} of the harness pod is logged out", "description": "Claude account {{ $labels.account }} is logged out. No worker uses it as its brain now; it can't be a backup until it is logged in at https://naila.nopsqi.dev/harness"}),
     "NailaHarnessLoginMetricsMissing": (f"absent(naila_claude_logged_in{{{J}}}) or absent(naila_claude_account_active{{{J}}})", "15m", {"severity": "warning"},
         {"summary": "No login metrics from the harness pod's login sidecar", "description": "The assistant-harness pod's login container isn't being scraped, so a dead login would go unnoticed."}),
+    "NailaUsageLimit": ('sum by (namespace) (increase(naila_harness_runs_total{job="assistant-harness-core",outcome="limit"}[1h])) > 0', None, {"severity": "warning"},
+        {"summary": '{{ $value | printf "%.0f" }} harness runs stopped at a usage limit or a spent budget in the last hour', "description": "A brain is at its usage limit, out of credits or over its monthly budget; the workers on it without a backup can't answer until it is free again (the login page shows which)."}),
 }
 def check_rules(r, what):
     rr = harness_rules(r)
@@ -6312,6 +6338,22 @@ else:
     check_rules(none, "the default render")
 sc = next(c for c in prod[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "login")
 if {"name": "home", "mountPath": "/home/claude"} not in sc["volumeMounts"] or any(m.get("readOnly") and m["name"] == "home" for m in sc["volumeMounts"]): bad.append(f"{tag}: the sidecar does not mount the home volume writable")
+# brain pool Task 15: the page shows reset times in the owner's zone, so the login container has the harness container's TZ;
+# of the pod's running containers those two alone see the accounts home (the page writes brains.json, the core
+# brains-view.json), both as uid 1000
+def tz_entries(r, name): return [e for e in next(c for c in r[H]["spec"]["template"]["spec"]["containers"] if c["name"] == name)["env"] if e["name"] == "TZ"]
+p = render("--set", "harness.phase=test", "--set", "tz=Asia/Tokyo")
+if p.returncode != 0: bad.append(f"{tag}: the render with another tz failed: {p.stderr.strip()[-200:]!r}")
+for what, r_, zone in (("prod", prod, "Asia/Jakarta"), ("the test phase", test, "Asia/Jakarta"), *([("tz Asia/Tokyo", objs(p), "Asia/Tokyo")] if p.returncode == 0 else [])):
+    for n_ in ("harness", "login"):
+        if tz_entries(r_, n_) != [{"name": "TZ", "value": zone}]: bad.append(f"{tag}: the {n_} container's TZ is {tz_entries(r_, n_)} ({what}), want {zone} once")
+pod_ = prod[H]["spec"]["template"]["spec"]
+whole = [c["name"] for c in pod_["containers"] if any(m["name"] == "home" and not m.get("subPath") for m in c.get("volumeMounts", []))]
+if sorted(whole) != ["harness", "login"]: bad.append(f"{tag}: the containers that mount the whole home volume are {whole}, want harness and login alone")
+for c_ in pod_["containers"]:
+    for m in c_.get("volumeMounts", []):
+        if m["name"] == "home" and ".claude-accounts" in m.get("subPath", ""): bad.append(f"{tag}: the {c_['name']} container mounts the accounts home")
+    if c_["name"] in ("harness", "login") and {**pod_.get("securityContext", {}), **c_.get("securityContext", {})}.get("runAsUser") != 1000: bad.append(f"{tag}: the {c_['name']} container does not run as uid 1000")
 if subprocess.run(["git", "diff", "--quiet", ref, "--", "helm/assistant/templates/login.yaml"]).returncode != 0: bad.append(f"{tag}: login.yaml (the RC pod's) differs from {ref}'s")
 rc_ = lambda r: {k: v for k, v in r.items() if k[1].startswith("assistant-login")}
 if not rc_(prod) or rc_(prod) != rc_(prod_ref): bad.append(f"{tag}: the RC login objects differ from {ref}'s render")
@@ -6331,6 +6373,18 @@ def setup_at_5(now, then):
     V5, V6 = '{"version":5,', '{"version":6,'
     a_, b_ = (((x.get(HC) or {}).get("data") or {}).get("harness-setup.json", "") for x in (now, then))
     if a_.startswith(V6) and b_.startswith(V5): now[HC]["data"]["harness-setup.json"] = V5 + a_[len(V6):]
+def without_login_tz(now, then):
+    """Brain pool Task 15: `now`'s login container without its TZ, when that is the harness container's own entry and `then`'s
+    login container has none."""
+    if H not in now or H not in then or tz_entries(then, "login") or tz_entries(now, "login") != tz_entries(now, "harness"): return
+    c = next(c for c in now[H]["spec"]["template"]["spec"]["containers"] if c["name"] == "login")
+    c["env"] = [e for e in c["env"] if e["name"] != "TZ"]
+def with_ref_budget(now, then):
+    """Brain pool Task 16: `now`'s setup with the API's budget as `then` holds it (100 a month, 5 a run), when `now` holds the
+    new one (5 and 1), each once; the rest of the setup is compared."""
+    new, old = (f'"anthropic-api":{{"monthlyUsd":{m},"runCapUsd":{c}}}' for m, c in ((5, 1), (100, 5)))
+    a_, b_ = (((x.get(HC) or {}).get("data") or {}).get("harness-setup.json", "") for x in (now, then))
+    if a_.count(new) == 1 and b_.count(old) == 1: now[HC]["data"]["harness-setup.json"] = a_.replace(new, old)
 # the practice trader, as it must render: each text taken out of this render is one of these, exactly
 CM_HARNESS_MD = "harness-CLAUDE.md"
 NAILA_LINE = ("- The trader (`trader`) is a practice trader with fake money: nobody can ask it or hand it anything. When the user raises it, point "
@@ -6382,9 +6436,11 @@ for what, more, stays in (("as rendered", "", False), ("bent", "A stray line.\n"
     without_trader(c, {})
     if ("harness-agent-trader.md" in c[CC]["data"]) != stays: bad.append(f"the practice trader's allowance: harness-agent-trader.md {what} is {'dropped' if stays else 'kept'}")
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
-    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), a setup 5's version, the practice trader's additions and the checksums"
+    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), the login container's TZ, a setup 5's version, the API's budget, the practice trader's additions and the checksums"
     sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
     setup_at_5(sa, sb)
+    without_login_tz(sa, sb)
+    with_ref_budget(sa, sb)
     without_trader(sa, sb)
     for k in sorted(set(sa) | set(sb)):
         x, y = sa.get(k), sb.get(k)
@@ -6397,7 +6453,7 @@ for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("
         bad.append(f"{tag}: {k[0]}/{k[1]} differs{'' if x is not None and y is not None else ' (on one side only)'}")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("multiple accounts: prod renders HARNESS_PROVIDER_ACCOUNTS main+second and no HARNESS_ACCOUNT_SWITCH, the default main alone, bad lists and bad switches fail the render, an API switch renders and naila reads it; the sidecar has LOGIN_ACCOUNTS and LOGIN_ACCOUNT_DIR and the three rules follow the active account; the render is " + ref + "'s but for those")
+print("multiple accounts: prod renders HARNESS_PROVIDER_ACCOUNTS main+second and no HARNESS_ACCOUNT_SWITCH, the default main alone, bad lists and bad switches fail the render, an API switch renders and naila reads it; the sidecar has LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR and the harness container's TZ; the three login rules and the usage limit's speak of the accounts workers use; the render is " + ref + "'s but for those")
 PY
 
 # Account switch Task 7: harness-start prepares every listed Claude account with the image's account-dir command (naila Task
@@ -6482,6 +6538,55 @@ else:
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
 print("account switch: harness-start pairs with the image's account-dir.js (a missing one dies), prepares the listed accounts with it (prepare-all --home $HOME), dies on its exit 3 (static layer differs) and any other failure (not usable), and holds no copy of its own")
+PY
+
+# Brain pool Task 15: harness-start pairs with the image that knows the brain choices file and its view (naila's
+# packages/harness/dist/providers/brain-file.js, BRAIN_FILE): an older image has neither their floor nor their reader.
+#  - it declares BRAIN_FILE and checks for it, each verbatim and once, the check right after the declaration and after the
+#    account-dir.js one;
+#  - the whole script, run as rendered with /naila an image tree and /config an empty folder: a tree without brain-file.js dies
+#    there, exit 2 with that line alone; one with it, and NAILA_WORKTREE's built one, goes on to the next check
+#    (/config/harness-workers.json).
+# The other direction, that image with a harness-settings.json from before the two files, is refused by the settings check
+# (its FLOOR_DENY): with the settings checks above.
+python3 - "$tmp/prod.yaml" <<'PY'
+import sys, yaml, os, subprocess, tempfile, shutil
+prod = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(open(sys.argv[1])) if d}
+sh = prod[("ConfigMap", "assistant-harness")]["data"]["harness-start.sh"]
+L = sh.split("\n")
+bad = []
+tag = "brain pool: the image pairing"
+BF = "BRAIN_FILE=/naila/packages/harness/dist/providers/brain-file.js"
+WHY = "brain-file.js is missing: the image predates the brain pool: deploy the image that ships with this chart, or roll both back (revert the promote merge)"
+CHECK = f'[ -f "$BRAIN_FILE" ] || die "{WHY}"'
+for x in (BF, CHECK):
+    if L.count(x) != 1: bad.append(f"{tag}: harness-start.sh holds {x!r} {L.count(x)} times, want once")
+before = [i for i, l in enumerate(L) if l.startswith('[ -f "$ACCOUNT_DIR" ] || die ')]
+if not bad and not (len(before) == 1 and before[0] < L.index(BF) == L.index(CHECK) - 1): bad.append(f"{tag}: the check does not come right after BRAIN_FILE, after the account-dir.js one")
+d = tempfile.mkdtemp()
+try:
+    def start(naila):
+        """harness-start.sh as rendered, on the image tree `naila` and an empty /config: it ends at the latest at the worker spec's check."""
+        os.makedirs(f"{d}/config", exist_ok=True); os.makedirs(f"{d}/home", exist_ok=True)
+        return subprocess.run(["bash", "-c", sh.replace("/naila/packages/", f"{naila}/packages/").replace("/config/", f"{d}/config/")], capture_output=True, text=True,
+                              env={"PATH": os.environ["PATH"], "HOME": f"{d}/home", "HARNESS_PHASE": "real"})
+    def tree(name, *files):
+        for f in files:
+            p = f"{d}/{name}/packages/harness/dist/{f}"; os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").close()
+        return f"{d}/{name}"
+    OLD = ("main.js", "providers/claude-code/prepare.js", "providers/claude-code/account-dir.js")
+    NEXT = f"harness-start: {d}/config/harness-workers.json is missing: this chart predates the worker spec"
+    NW = os.environ.get("NAILA_WORKTREE", "")
+    images = [("an image from before the brain pool", tree("old", *OLD), f"harness-start: {WHY}"), ("an image with brain-file.js", tree("new", *OLD, "providers/brain-file.js"), NEXT)]
+    if NW and os.path.isfile(f"{NW}/packages/harness/dist/main.js"): images.append(("naila's built image", NW, NEXT))
+    else: print("NOTICE: NAILA_WORKTREE has no built dist: the brain pool's image pairing was not run against naila's built image")
+    for what, naila, want in images:
+        r = start(naila)
+        if r.returncode != 2 or r.stderr.strip() != want: bad.append(f"{tag}: {what}: exit {r.returncode} {r.stderr.strip()[-300:]!r}, want exit 2 and {want!r}")
+finally: shutil.rmtree(d)
+if bad:
+    print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
+print("brain pool: harness-start refuses an image without brain-file.js, saying what to deploy or roll back, and goes on with one that has it")
 PY
 
 # The practice trader (fake money only): the chart's side of it, and the image's checks on what it renders.

@@ -38,9 +38,9 @@ harness:
   # test: the test budget (assistant-finance-test, finance.testServer) and the vault folder Harness-test only.
   # real: the real budget (assistant-finance) and the whole vault. Switch only on the user's explicit go.
   phase: test
-  # per provider, its accounts (the first is the provider's own login or key), 1 to 10 ids ^[a-z][a-z0-9]{0,15}$; for claude-subscription only the seed: the login page's accounts file (/home/claude/.claude-accounts/accounts.json) is the source of truth once it exists
+  # per provider, its accounts (the first is the provider's own login or key), 1 to 10 ids ^[a-z][a-z0-9]{0,15}$; for claude-subscription only the seed: the login page's accounts file (/home/claude/.claude-accounts/accounts.json) is the source of truth once it exists. The active account is for workers with no choice of their own: for claude-subscription the first id at the first start, then the login page's; for an API provider accountSwitch's, else the first id, at every start
   providerAccounts: {}
-  # per API provider: { active: <id>, backup: true|false }; default the first id, backup off. claude-subscription's is set on the login page
+  # per API provider: { active: <id>, backup: true|false }; default the first id, backup off. backup is no longer read as a switch (it changes nothing: no worker has a backup but its own), though an entry must still give it. claude-subscription's active account is set on the login page
   accountSwitch: {}
   # The channels the core talks to, by name (^[a-z][a-z0-9-]{0,31}$; the core's HARNESS_CHANNELS and GATEWAY_SECRETS list
   # every enabled one). At least one must be enabled; anything the core would refuse fails the render. Each has a `kind`
@@ -198,9 +198,8 @@ harness:
   # harness-setup.json as they stand here; the core logs them at start (economy: …) and Usage.md shows them, and a raise is
   # recorded by its Git merge. Every number is dollars (USD) and cents.
   #  - providers.<provider id>: monthlyUsd, a per-token provider's monthly budget (one without it never runs), and runCapUsd,
-  #    the most one run may cost before it stops (only where the provider's adapter can cap a run). The API's numbers moved
-  #    here from naila's PROVIDERS (providers/roster.ts) unchanged; the subscription spends plan limits, so it has no monthly
-  #    budget, and its per-run cap stays unset until plan 7a's verdict (Task 19).
+  #    the most one run may cost before it stops (only where the provider's adapter can cap a run). The subscription spends
+  #    plan limits, so it has no monthly budget, and its per-run cap stays unset until plan 7a's verdict (Task 19).
   #  - roles.<permanent role>.dailyAlertUsd and liveChecks.dailyAlertUsd: a daily spend alert. The core tells the owner once a
   #    local day (it never stops a run), and each one renders a Prometheus rule in the group naila-harness-spend
   #    (NailaRoleSpend, NailaLiveCheckSpend: a rolling 24h sum of naila_harness_cost_usd_total). None until Task 19.
@@ -208,7 +207,7 @@ harness:
   # a PromQL expr). The core checks the rest at start (ranges, cents, providers it knows, what each adapter supports).
   budgets:
     providers:
-      anthropic-api: { monthlyUsd: 100, runCapUsd: 5 }   # moved from naila providers/roster.ts (plan 7a), unchanged
+      anthropic-api: { monthlyUsd: 5, runCapUsd: 1 }   # one budget for all API keys together; a run stops at runCapUsd
     roles: {}          # <permanent role>: { dailyAlertUsd: <usd> } — none until plan 7a Task 19
     liveChecks: {}     # { dailyAlertUsd: <usd> }
   # Per provider id (plan 7a, setup spec 3): cacheTtl (5m or 1h), the prompt-cache TTL its runs ask for, left out so Claude

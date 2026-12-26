@@ -3030,6 +3030,16 @@ for _what, _f in (("a container port 443", lambda q: q["containers"][0].setdefau
                   ("--port 443 in args", lambda q: q["containers"][0].__setitem__("args", (q["containers"][0].get("args") or []) + ["--port 443"])),
                   ("hostNetwork", lambda q: q.__setitem__("hostNetwork", True))):
     if not listens_443(_with(_ps0, _f)): bad.append(f"no container in the harness pod listens on 443: the check misses {_what}")
+# the check bites: each way of losing the public 443 rule is found, on a copy of the test render
+_r0, _NP = load(sys.argv[2]), ("NetworkPolicy", "assistant-harness")
+def _public(q): return next(e for e in q[_NP]["spec"]["egress"] if any((t.get("ipBlock") or {}).get("cidr") == "0.0.0.0/0" for t in e.get("to") or []))
+if reaches_public_443(_r0):   # if not, the loop below says so
+    for _what, _f in (("no network policy", lambda q: q.pop(_NP)),
+                      ("no public rule", lambda q: q[_NP]["spec"]["egress"].remove(_public(q))),
+                      ("port 80 for 443", lambda q: _public(q).__setitem__("ports", [{"protocol": "TCP", "port": 80}])),
+                      ("UDP for TCP", lambda q: _public(q).__setitem__("ports", [{"protocol": "UDP", "port": 443}])),
+                      ("a private range for the public one", lambda q: _public(q).__setitem__("to", [{"ipBlock": {"cidr": "10.0.0.0/8"}}]))):
+        if reaches_public_443(_with(_r0, _f)): bad.append(f"provider keys: the public 443 check misses {_what}")
 for label, path in zip(("test", "real", "two channels", "real, RC off", "real, namespace assistant"), sys.argv[1:5] + sys.argv[7:8]):
     r = load(path)
     if H not in r: bad.append(f"no harness pod ({label})"); continue
@@ -6460,6 +6470,27 @@ def without_openrouter_key(now, then):
     """OpenRouter: `now`'s sealed provider keys without openrouter-api, when `then` seals none; the other keys are compared."""
     K = ("SealedSecret", "assistant-provider-keys")
     if K in now and K in then and "openrouter-api" not in then[K]["spec"]["encryptedData"]: now[K]["spec"]["encryptedData"].pop("openrouter-api", None)
+# proof on copies: each of OpenRouter's two allowances takes its one declared addition out against a `then` without it, and
+# leaves everything else to the comparison
+_own, _set = ',"openrouter":{"monthlyUsd":10,"runCapUsd":1}', prod[HC]["data"]["harness-setup.json"]
+_cut = _set.replace(_own, "")
+_ten, _api = _set.replace('"monthlyUsd":10,', '"monthlyUsd":100,'), _set.replace('"monthlyUsd":5,', '"monthlyUsd":6,')
+if _set.count(_own) != 1 or _ten == _set or _api == _set: bad.append("OpenRouter's budget allowance: its proof finds no budgets to bend in prod's setup")
+for what, now_, then_, want in (("as declared", _set, _cut, _cut), ("against a setup that budgets openrouter", _set, _ten, _set),
+                                ("with another figure", _ten, _cut, _ten), ("beside another change", _api, _cut, _api.replace(_own, ""))):
+    a, b = copy.deepcopy(prod), copy.deepcopy(prod)
+    a[HC]["data"]["harness-setup.json"], b[HC]["data"]["harness-setup.json"] = now_, then_
+    without_openrouter_budget(a, b)
+    if a[HC]["data"]["harness-setup.json"] != want: bad.append(f"OpenRouter's budget allowance: {what}, it leaves another setup than it must")
+_K, _A, _O = ("SealedSecret", "assistant-provider-keys"), "anthropic-api", "openrouter-api"   # stand-in values only
+for what, now_, then_, want in (("as declared", {_A: "AgA", _O: "AgB"}, {_A: "AgA"}, {_A: "AgA"}),
+                                ("against a `then` that seals it", {_A: "AgA", _O: "AgB"}, {_A: "AgA", _O: "AgC"}, {_A: "AgA", _O: "AgB"}),
+                                ("beside another new key", {_A: "AgA", _O: "AgB", "openai-api": "AgC"}, {_A: "AgA"}, {_A: "AgA", "openai-api": "AgC"}),
+                                ("beside a changed key", {_A: "AgZ", _O: "AgB"}, {_A: "AgA"}, {_A: "AgZ"})):
+    a, b = copy.deepcopy(prod), copy.deepcopy(prod)
+    a[_K]["spec"]["encryptedData"], b[_K]["spec"]["encryptedData"] = dict(now_), dict(then_)
+    without_openrouter_key(a, b)
+    if a[_K]["spec"]["encryptedData"] != want: bad.append(f"OpenRouter's sealed key allowance: {what}, it leaves other keys than it must")
 # the practice trader, as it must render: each text taken out of this render is one of these, exactly
 CM_HARNESS_MD = "harness-CLAUDE.md"
 NAILA_LINE = ("- The trader (`trader`) is a practice trader with fake money: nobody can ask it or hand it anything. When the user raises it, point "

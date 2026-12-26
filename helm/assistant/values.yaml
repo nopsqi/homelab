@@ -209,6 +209,7 @@ harness:
     providers:
       # One budget per paid provider, for all of its keys together; a run stops at its provider's runCapUsd.
       anthropic-api: { monthlyUsd: 5, runCapUsd: 1 }
+      # An image older than OpenRouter refuses this budget and the core does not start: the chart goes back with the image (revert the promote merge).
       openrouter: { monthlyUsd: 10, runCapUsd: 1 }
     roles: {}          # <permanent role>: { dailyAlertUsd: <usd> } — none until plan 7a Task 19
     liveChecks: {}     # { dailyAlertUsd: <usd> }

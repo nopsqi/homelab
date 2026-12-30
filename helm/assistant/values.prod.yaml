@@ -52,6 +52,8 @@ harness:
     - { conversation: finance-advisor,    channel: web,     ref: "finance-advisor" }
     - { conversation: ops-oncall,         channel: web,     ref: "ops-oncall" }
     - { conversation: trader,             channel: web,     ref: "trader" }
+    - { conversation: trader-qwen,        channel: web,     ref: "trader-qwen" }
+    - { conversation: trader-gpt,         channel: web,     ref: "trader-gpt" }
   # The summaries' re-make (plan 7b): production's alone, once per role at start, at most 8 runs each (Task 3: the most
   # chunks a role's history needs, finance-advisor's 6, plus 2). values.yaml holds the rest of harness.memory.
   memory:

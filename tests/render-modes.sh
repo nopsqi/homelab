@@ -62,7 +62,8 @@
 # Then the core's run metrics: 3102 open to monitoring only, its own Service and ServiceMonitor (job assistant-harness-core),
 #  the login Service and ServiceMonitor as at <git-ref>, and the three core alerts, scoped by job, none naming Discord.
 # Then the worker spec (harness-workers.json in ConfigMap assistant-harness, both phases): pure core Task 9 and phase 2 Task 11,
-#  it is the roles spec v6 (version 6 since workers by plan Task 18; the roles naila, finance-bookkeeper, finance-advisor, ops-oncall, researcher in that
+#  it is the roles spec v7 (7 since the traders side by side, 6 since workers by plan Task 18; the roles naila, finance-bookkeeper, finance-advisor, ops-oncall,
+#  trader, trader-qwen, trader-gpt, researcher in that
 #  order, naila alone the lead and first; retired []; each role's display and seed the chart's literals; paths
 #  [finance-documents] on the two finance roles alone; lifecycle permanent on the four, temporary with hireable true on the
 #  researcher (phase 5); no role key beyond the spec's, quarantined never one), the render fails on a duplicate id, two
@@ -135,7 +136,7 @@
 #  VAULT_PATHS (the chart's DEFAULT_VAULT_PATHS copy is the image's); P8, the test-phase allow check, the finance notes folder
 #  and the write guard's root follow the profile; the settings stay byte-identical to the SETTINGS_REF chart's.
 # Then the roles spec 4 (pure core phase 5 Task 9): naila's parser and start checks (NAILA_WORKTREE's built dist) accept the
-#  prod and staging renders, the researcher temporary and hireable, the other five permanent, and refuse a quarantined
+#  prod and staging renders, the researcher temporary and hireable, the other seven permanent, and refuse a quarantined
 #  permanent role and a temporary job role; the prod render's roles-spec guard pairs with the built image; a bad lifecycle or
 #  hireable, a temporary lead, and a temporary role in workers[] or harness.places (DISCORD_CHANNELS until phase 6 Task 13)
 #  fail the render; the parsed places pass the built image's checkPlaces against the rendered HARNESS_CHANNELS; the render is
@@ -188,13 +189,16 @@
 #  check on a harness-settings.json from before the two files; the login container has the harness container's TZ; and
 #  (Task 16) the API's budget is 5 a month and 1 a run, and the login alerts speak of the accounts workers use.
 # Then the practice trader (fake money only): role trader, permanent and standing alone, after ops-oncall and in no workers[];
-#  its ceiling is the nine trading tools, calculate and the eight core tools every role has (no ask_worker, web, file, vault or
-#  budget tool); its texts say practice money, a beginner's plain words, one decision a day, holding among them, and that
+#  its ceiling is its trading tools (nine, and three more since the traders side by side), calculate and the eight core tools
+#  every role has (no ask_worker, web, file, vault or budget tool); its texts say practice money, a beginner's plain words, one decision a day, holding among them, and that
 #  neither the chat nor its notes reach the daily run; naila's one line points to it; it is in no resume role and has one place,
 #  on the web. naila's built validateRoster, parseSetup, checkPlaces and checkSchedules (as main.ts runs them) accept the prod
 #  render, and refuse a trader with an ask capability, a server or a path grant, a job asking it, a daily window ending before
 #  quietUntil and the service disabled; the service off with either job on fails the render; and the rollback render (the role,
 #  service, both jobs and the place taken out, retired [trader]) renders and passes the same checks.
+# Then the traders side by side (setup and roles spec 7): trader-qwen and trader-gpt on fixed paid brains, her texts word for
+#  word but for the name lines and the sentence on extending, the three tools in her ceiling, six jobs switched off, two web
+#  places, and the way back (the block above the trader's own checks says each).
 set -euo pipefail
 ref="${1:-origin/master}"
 root="$(git rev-parse --show-toplevel)"
@@ -202,6 +206,7 @@ cd "$root"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export TMPDIR="$tmp"   # the checks' own temp dirs (Python tempfile) go with it
+export SIDE_ON=0       # the traders side by side's six jobs in values.yaml: 0 while they are off, 1 in the commit that switches them on
 # The harness floor, verbatim from naila packages/harness/src/capabilities.ts FLOOR_DENY (Task 12, up to e248d5a): every run's settings and
 # the static settings deny all of it, whatever the switches. A change there changes this list.
 export FLOOR_DENY='["Bash","NotebookEdit","Agent","Task","Workflow","TaskStop","Monitor","CronCreate","CronDelete","CronList","ScheduleWakeup","RemoteTrigger","EnterWorktree","ExitWorktree","SendMessage","ListAgents","mcp__vault__workers_*","mcp__claude_ai_*","mcp__finance__add_transaction","mcp__finance__transfer","mcp__finance__update_transaction","mcp__finance__actual_write","mcp__finance-notes__write_note","mcp__finance-notes__edit_note","Read(//home/claude/.claude/.credentials.json)","Read(//home/claude/.claude/harness/**)","Read(//home/claude/.claude/agents/**)","Read(//home/claude/.claude/settings.json)","Read(//home/claude/.claude/.claude.json)","Read(//home/claude/.claude.json)","Read(//home/claude/.claude/projects/**/*.jsonl)","Read(//proc/**)","Read(//config/**)","Read(//naila/**)","Edit(//home/claude/.claude/.credentials.json)","Edit(//home/claude/.claude/harness/**)","Edit(//home/claude/.claude/agents/**)","Edit(//home/claude/.claude/settings.json)","Edit(//home/claude/.claude/.claude.json)","Edit(//home/claude/.claude.json)","Edit(//home/claude/.claude/projects/**/*.jsonl)","Edit(//proc/**)","Edit(//config/**)","Edit(//naila/**)","Write(//home/claude/.claude/.credentials.json)","Write(//home/claude/.claude/harness/**)","Write(//home/claude/.claude/agents/**)","Write(//home/claude/.claude/settings.json)","Write(//home/claude/.claude/.claude.json)","Write(//home/claude/.claude.json)","Write(//home/claude/.claude/projects/**/*.jsonl)","Write(//proc/**)","Write(//config/**)","Write(//naila/**)","Edit(//home/claude/.claude/**)","Write(//home/claude/.claude/**)"]'
@@ -284,7 +289,7 @@ old, new = keys(sys.argv[1]), keys(sys.argv[2])
 # v6 spec (the roles config: an ordered list of roles) reads into the same {id: role} dict as a v1 one ({workers: {id: worker}}).
 import json
 def spec_roles(spec):
-    if spec.get("version") in (2, 3, 4, 5, 6): return {r["id"]: {k: v for k, v in r.items() if k != "id"} for r in spec["roles"]}
+    if spec.get("version") in (2, 3, 4, 5, 6, 7): return {r["id"]: {k: v for k, v in r.items() if k != "id"} for r in spec["roles"]}
     return spec["workers"]
 def spec_workers(path):
     for d in yaml.safe_load_all(open(path)):
@@ -430,10 +435,11 @@ import glob
 # researcher Task 12: the researcher (the web and nothing else: no core tool, no colleague) is left out of every check that
 # holds for "every harness worker"; its own checks follow the P19 block
 RESEARCHER_TOOLS = "helm/assistant/files/modes/harness/researcher.tools.md"
-# the practice trader works alone (no colleague, no vault): its own exact ceiling is checked below
+# the practice traders work alone (no colleague, no vault): their own exact ceilings are checked below
 TRADER_TOOLS = "helm/assistant/files/modes/harness/trader.tools.md"
+SIDE_TRADER_TOOLS = [f"helm/assistant/files/modes/harness/{w}.tools.md" for w in ("trader-qwen", "trader-gpt")]
 for f in sorted(glob.glob("helm/assistant/files/modes/harness/*.tools.md")):
-    if f in (RESEARCHER_TOOLS, TRADER_TOOLS): continue
+    if f in (RESEARCHER_TOOLS, TRADER_TOOLS, *SIDE_TRADER_TOOLS): continue
     listed = set(open(f).read().strip().split(", "))
     for t in sorted(COLLEAGUE - listed): bad.append(f"every harness tools.md lists ask_worker and decision_status: {f} lacks {t}")
 # P19: each worker's tools.md (its agent file's tools list, the ceiling) contains every tool of each capability applicable to
@@ -489,20 +495,26 @@ for f in sorted(glob.glob("helm/assistant/files/modes/harness/*.tools.md")):
     if f != RESEARCHER_TOOLS and (WEB & set(open(f).read().strip().split(", "))): bad.append(f"{tag}: {f} holds {sorted(WEB & set(open(f).read().strip().split(', ')))}")
 for w, x in SPEC.items():
     if w != "researcher" and WEB & set(x.get("ceiling", [])): bad.append(f"{tag}: harness-workers.json gives {w} {sorted(WEB & set(x['ceiling']))}")
-# the practice trader's ceiling: the nine trading tools, calculate and the eight core tools every role has, nothing else
-TRADING_TOOLS = [f"mcp__core__trading_{t}" for t in ("market", "account", "buy", "close", "raise_stop", "hold", "pause", "resume", "extend")]
-TRADER_CEILING = [*TRADING_TOOLS, "mcp__core__decision_status", "mcp__core__propose_capability_change", "mcp__core__self_note_set",
-                  "mcp__core__self_note_history", "mcp__core__self_note_undo", "mcp__core__standing_save", "mcp__core__standing_remove",
-                  "mcp__core__history_search", "mcp__core__calculate"]
-tag = "the trader's ceiling is the nine trading tools, calculate and the eight core tools every role has"
-tc = SPEC.get("trader", {}).get("ceiling") or []
-if tc != TRADER_CEILING: bad.append(f"{tag}: it is {tc!r}")
-if not os.path.exists(TRADER_TOOLS) or open(TRADER_TOOLS).read().strip().split(", ") != TRADER_CEILING: bad.append(f"{tag}: {TRADER_TOOLS} is not it")
-tag = "the trader's ceiling has no ask_worker, web, file, vault or budget tool"
-if not tc: bad.append(f"{tag}: the trader has no ceiling")
-for t in tc:
-    if re.search(r"ask_worker|hand_off|WebSearch|WebFetch|web_download|^(Read|Glob|Grep|Write|Edit)$|file|workspace|csv|image|vault|mcp__docs|mcp__finance|propose_plan|budget", t):
-        bad.append(f"{tag}: it holds {t}")
+# the practice trader's ceiling: the twelve trading tools (nine of her own trial's, three of the new traders' offer and pause),
+# calculate and the eight core tools every role has, nothing else; trader-qwen's and trader-gpt's: her nine without
+# trading_extend, then the same
+def trading(*t): return [f"mcp__core__trading_{x}" for x in t]
+OWN = ("market", "account", "buy", "close", "raise_stop", "hold", "pause", "resume")
+CORE_OF = ["mcp__core__decision_status", "mcp__core__propose_capability_change", "mcp__core__self_note_set",
+           "mcp__core__self_note_history", "mcp__core__self_note_undo", "mcp__core__standing_save", "mcp__core__standing_remove",
+           "mcp__core__history_search", "mcp__core__calculate"]
+TRADER_CEILING = [*trading(*OWN, "extend", "extend_new", "trend_pause", "trend_resume"), *CORE_OF]
+SIDE_CEILING = [*trading(*OWN), *CORE_OF]
+for w, f, want in (("trader", TRADER_TOOLS, TRADER_CEILING), *((w, f, SIDE_CEILING) for w, f in zip(("trader-qwen", "trader-gpt"), SIDE_TRADER_TOOLS))):
+    tag = f"{w}'s ceiling is its trading tools, calculate and the eight core tools every role has"
+    tc = SPEC.get(w, {}).get("ceiling") or []
+    if tc != want: bad.append(f"{tag}: it is {tc!r}")
+    if not os.path.exists(f) or open(f).read().strip().split(", ") != want: bad.append(f"{tag}: {f} is not it")
+    tag = f"{w}'s ceiling has no ask_worker, web, file, vault or budget tool"
+    if not tc: bad.append(f"{tag}: it has no ceiling")
+    for t in tc:
+        if re.search(r"ask_worker|hand_off|WebSearch|WebFetch|web_download|^(Read|Glob|Grep|Write|Edit)$|file|workspace|csv|image|vault|mcp__docs|mcp__finance|propose_plan|budget", t):
+            bad.append(f"{tag}: it holds {t}")
 tag = "the RC ConfigMap has no agent-researcher.md and no researcher direct line"
 if "agent-researcher.md" in new: bad.append(f"{tag}: it has agent-researcher.md")
 for k in ("direct-lines", "message-peers"):
@@ -726,7 +738,7 @@ ask = next((line for line in nk.splitlines() if "can't write the vault on a coll
 if "A colleague's ask never leads to a vault plan: tell the colleague the user must ask you." not in ask:
     bad.append("plan 6 Task 5: naila's colleague's-ask rule does not say a colleague's ask never leads to a vault plan")
 for f in sorted(glob.glob("helm/assistant/files/modes/harness/*.tools.md")):
-    if f in (RESEARCHER_TOOLS, TRADER_TOOLS): continue   # the web and nothing else, and practice trading (their own checks above)
+    if f in (RESEARCHER_TOOLS, TRADER_TOOLS, *SIDE_TRADER_TOOLS): continue   # the web and nothing else, and practice trading (their own checks above)
     listed = open(f).read().strip().split(", ")
     for t in ("mcp__core__vault_edit_line", "mcp__core__vault_tick_task"):
         if t not in listed: bad.append(f"plan 6: the ceiling {f} lacks {t}")
@@ -1772,16 +1784,16 @@ else:
 # older and what to do: below 6, no number or no module, the image predates the chart (the import error printed too); above
 # 6, the image is newer than the chart. The guard is one block, from SPEC_JS= to the node -e call's last line ('"$SPEC_JS"').
 # Run as rendered on stand-in images (none, 1 to 5, "6", 6.5, 7, 8 and a few broken ones), and on naila's built dist.
-tag = "harness-start dies on an image whose ROLES_SPEC_VERSION is not 6"   # 5 until workers by plan Task 18
+tag = "harness-start dies on an image whose ROLES_SPEC_VERSION is not 7"   # 6 until the traders side by side, 5 until workers by plan Task 18
 sl = start.splitlines()
-OLD_SPEC = "this naila image predates workers by plan (roles spec 6): deploy the image that ships with this chart, or roll both back (revert the promote merge)"
+OLD_SPEC = "this naila image predates the traders side by side (roles spec 7): deploy the image that ships with this chart, or roll both back (revert the promote merge)"
 def NEWER_SPEC(n): return f"this naila image is newer than this chart (roles spec {n}): deploy the chart that ships with it"
 sj = [i for i, l in enumerate(sl) if l == "SPEC_JS=/naila/packages/harness/dist/workers-spec.js"]
 se = [j for j in range(sj[0], len(sl)) if sl[j].endswith(' "$SPEC_JS"')][:1] if len(sj) == 1 else []
 pc9 = [i for i, l in enumerate(sl) if l.startswith('  out=$(node "$PREPARE" ')]
 guard9 = sl[sj[0]:se[0] + 1] if se else []
-if len(sj) != 1 or not se or len(pc9) != 1 or not sj[0] < se[0] < pc9[0] or not guard9[1:2] or not guard9[1].startswith("node -e ") or "if (m.ROLES_SPEC_VERSION === 6) return" not in guard9 or not any(OLD_SPEC in l for l in guard9):
-    bad.append(f"{tag}: want one SPEC_JS= line, then one node -e guard testing m.ROLES_SPEC_VERSION === 6 and naming {OLD_SPEC!r}, ending in '\"$SPEC_JS\"', before prepare.js (got {len(sj)}, {len(se)}, {len(pc9)})")
+if len(sj) != 1 or not se or len(pc9) != 1 or not sj[0] < se[0] < pc9[0] or not guard9[1:2] or not guard9[1].startswith("node -e ") or "if (m.ROLES_SPEC_VERSION === 7) return" not in guard9 or not any(OLD_SPEC in l for l in guard9):
+    bad.append(f"{tag}: want one SPEC_JS= line, then one node -e guard testing m.ROLES_SPEC_VERSION === 7 and naming {OLD_SPEC!r}, ending in '\"$SPEC_JS\"', before prepare.js (got {len(sj)}, {len(se)}, {len(pc9)})")
 else:
     def spec_check(body=None, dist=None):
         d = tempfile.mkdtemp()
@@ -1792,18 +1804,18 @@ else:
         snippet = "\n".join(guard9).replace("/naila/packages/harness/dist/", dist + "/")
         p = subprocess.run(["bash", "-c", 'set -eu; die() { echo "harness-start: $*" >&2; exit 2; }\n' + snippet + "\necho started"], capture_output=True, text=True)
         shutil.rmtree(d); return p
-    if (p := spec_check("export const ROLES_SPEC_VERSION = 6\n")).returncode != 0 or p.stdout.strip() != "started" or p.stderr: bad.append(f"{tag}: refuses an image with ROLES_SPEC_VERSION 6: exit {p.returncode} {p.stderr.strip()!r}")
+    if (p := spec_check("export const ROLES_SPEC_VERSION = 7\n")).returncode != 0 or p.stdout.strip() != "started" or p.stderr: bad.append(f"{tag}: refuses an image with ROLES_SPEC_VERSION 7: exit {p.returncode} {p.stderr.strip()!r}")
     for what, body in (("no workers-spec.js", None), ("no ROLES_SPEC_VERSION", "export const other = 1\n"), ("ROLES_SPEC_VERSION 1", "export const ROLES_SPEC_VERSION = 1\n"),
                        ("ROLES_SPEC_VERSION 2 (pure-core phase 1)", "export const ROLES_SPEC_VERSION = 2\n"), ("ROLES_SPEC_VERSION 3 (pure-core phases 2 to 4)", "export const ROLES_SPEC_VERSION = 3\n"),
                        ("ROLES_SPEC_VERSION 4 (pure-core phase 5 to plan 7a)", "export const ROLES_SPEC_VERSION = 4\n"), ("ROLES_SPEC_VERSION 5 (plan 7b)", "export const ROLES_SPEC_VERSION = 5\n"),
-                       ("ROLES_SPEC_VERSION \"6\"", "export const ROLES_SPEC_VERSION = '6'\n"),
-                       ("ROLES_SPEC_VERSION 6.5", "export const ROLES_SPEC_VERSION = 6.5\n"), ("a workers-spec.js that throws", "throw new Error('boom')\n")):
+                       ("ROLES_SPEC_VERSION 6 (workers by plan)", "export const ROLES_SPEC_VERSION = 6\n"), ("ROLES_SPEC_VERSION \"7\"", "export const ROLES_SPEC_VERSION = '7'\n"),
+                       ("ROLES_SPEC_VERSION 7.5", "export const ROLES_SPEC_VERSION = 7.5\n"), ("a workers-spec.js that throws", "throw new Error('boom')\n")):
         p = spec_check(body)
         if p.returncode != 2 or OLD_SPEC not in p.stderr or "newer than this chart" in p.stderr or "started" in p.stdout: bad.append(f"{tag}: an image with {what}: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {OLD_SPEC!r}")
     if "boom" not in (p := spec_check("throw new Error('boom')\n")).stderr: bad.append(f"{tag}: a workers-spec.js that throws: the import error is not printed: {p.stderr.strip()!r}")
     if "Cannot find module" not in (p := spec_check(None)).stderr: bad.append(f"{tag}: no workers-spec.js: the import error is not printed: {p.stderr.strip()!r}")
     # plan 7b Task 8 (worded both ways): an image newer than the chart says so, naming its spec, and not that it predates the chart
-    for n in (7, 8):   # 6 and 7 until workers by plan Task 18
+    for n in (8, 9):   # 7 and 8 until the traders side by side, 6 and 7 until workers by plan Task 18
         p = spec_check(f"export const ROLES_SPEC_VERSION = {n}\n")
         if p.returncode != 2 or NEWER_SPEC(n) not in p.stderr or OLD_SPEC in p.stderr or "started" in p.stdout: bad.append(f"{tag}: an image with ROLES_SPEC_VERSION {n}: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {NEWER_SPEC(n)!r}")
     nw9 = os.environ.get("NAILA_WORKTREE", "")
@@ -1941,30 +1953,30 @@ new = {"test": config(load(sys.argv[1])), "real": config(load(sys.argv[2]))}
 orc = {"test": config(load(sys.argv[3])), "real": config(load(sys.argv[4]))}
 oref = sys.argv[5]
 bad = []
-AGENTS = ["finance-bookkeeper", "finance-advisor", "ops-oncall", "trader", "researcher"]   # the roles config's order, minus the lead
-CHART_ONLY = ("trader", "researcher")   # no RC line: the model is the spec's, the description the chart agent file's
+AGENTS = ["finance-bookkeeper", "finance-advisor", "ops-oncall", "trader", "trader-qwen", "trader-gpt", "researcher"]   # the roles config's order, minus the lead
+CHART_ONLY = ("trader", "trader-qwen", "trader-gpt", "researcher")   # no RC line: the model is the spec's, the description the chart agent file's
 WORKERS = ["naila", *AGENTS]
 def spec_roles(spec):
     """A worker spec as {id: role}: a v2 to v6 one (the roles config: an ordered list of roles) or a v1 one ({workers: {id:
     worker}}, as ORACLE_REF has it)."""
-    if spec.get("version") in (2, 3, 4, 5, 6): return {r["id"]: {k: v for k, v in r.items() if k != "id"} for r in spec["roles"]}
+    if spec.get("version") in (2, 3, 4, 5, 6, 7): return {r["id"]: {k: v for k, v in r.items() if k != "id"} for r in spec["roles"]}
     return spec["workers"]
 # pure core Task 9: each role's display and seed in the roles config, literally (today's seeds and display names)
-DISPLAY = {"naila": "Naila", "finance-bookkeeper": "Finance Bookkeeper", "finance-advisor": "Finance Advisor", "ops-oncall": "Ops Oncall", "trader": "Trader (practice)", "researcher": "Researcher"}
-AVATAR = {"trader": "worker"}   # every other role's avatar key is its id
+DISPLAY = {"naila": "Naila", "finance-bookkeeper": "Finance Bookkeeper", "finance-advisor": "Finance Advisor", "ops-oncall": "Ops Oncall", "trader": "Trader (practice)", "trader-qwen": "Trader Qwen (practice)", "trader-gpt": "Trader GPT (practice)", "researcher": "Researcher"}
+AVATAR = {"trader": "worker", "trader-qwen": "worker", "trader-gpt": "worker"}   # every other role's avatar key is its id
 # (file actions Task 17: naila and the finance roles gain files.process, files.send and calc.use, ops-oncall calc.use, the
 # researcher nothing)
 FILE_SEED = ["files.process", "files.send", "calc.use"]
 FIN_SEED = ["files.read", "messaging.ask", "budget.read", "budget.write-plans", "docs.convert", *FILE_SEED]
 SEED = {"naila": ["files.read", "messaging.ask", "vault.read", "vault.write", "docs.convert", "vault.organize", *FILE_SEED], "finance-bookkeeper": FIN_SEED,
-        "finance-advisor": FIN_SEED, "ops-oncall": ["messaging.ask", "cluster.read", "calc.use"], "trader": ["trading.read", "trading.practice", "calc.use"],
+        "finance-advisor": FIN_SEED, "ops-oncall": ["messaging.ask", "cluster.read", "calc.use"], **{w: ["trading.read", "trading.practice", "calc.use"] for w in ("trader", "trader-qwen", "trader-gpt")},
         "researcher": ["web.search", "web.open"]}
 # phase 2 Task 11: the path grants (roles spec v3 `paths`): the vault's Finance/ folder through files.read, for the two finance
 # roles alone (absent on every other role)
 PATHS = {"finance-bookkeeper": ["finance-documents"], "finance-advisor": ["finance-documents"]}
-# phase 5 Task 9: each role's lifecycle (roles spec v4): the researcher temporary and hireable, the other five permanent (no
+# phase 5 Task 9: each role's lifecycle (roles spec v4): the researcher temporary and hireable, the other seven permanent (no
 # hireable key: it is only for a temporary role)
-LIFECYCLE = {"naila": "permanent", "finance-bookkeeper": "permanent", "finance-advisor": "permanent", "ops-oncall": "permanent", "trader": "permanent", "researcher": "temporary"}
+LIFECYCLE = {"naila": "permanent", "finance-bookkeeper": "permanent", "finance-advisor": "permanent", "ops-oncall": "permanent", "trader": "permanent", "trader-qwen": "permanent", "trader-gpt": "permanent", "researcher": "temporary"}
 HIREABLE = {"researcher": True}
 # researcher Task 12: the researcher is new since ORACLE_REF (no RC line: its model is the spec's, its description its chart
 # agent file's); the three agents of the ref lose WebSearch and WebFetch from their ceilings (their tools: lines)
@@ -2131,12 +2143,12 @@ for ph in ("test", "real"):
     except ValueError as e: bad.append(f"{tag}: harness-workers.json is not JSON: {e}"); continue
     specs[ph] = spec
     # pure core Task 9, phase 2 Task 11, phase 5 Task 9, plan 7b Task 8, workers by plan Task 18: harness-workers.json is the
-    # roles spec v6 (5 until workers by plan Task 18, which added restart and texts: checked in the block below this file's last): the six roles in order,
+    # roles spec v6 (5 until workers by plan Task 18, which added restart and texts: checked in the block below this file's last): the eight roles in order,
     # naila alone the lead and first, nothing retired, each role's display and seed the literals above, paths
     # [finance-documents] on the two finance roles and on no other, lifecycle on every role (hireable on the researcher alone),
     # and no role key beyond the spec's (quarantine is derived, never a key)
-    t9 = f"harness-workers.json is the roles spec v6 ({ph} phase)"
-    if spec.get("version") != 6: bad.append(f"{t9}: version is {spec.get('version')!r}, want 6")
+    t9 = f"harness-workers.json is the roles spec v7 ({ph} phase)"
+    if spec.get("version") != 7: bad.append(f"{t9}: version is {spec.get('version')!r}, want 7")
     if sorted(spec) != ["restart", "retired", "roles", "summary", "texts", "version"]: bad.append(f"{t9}: its keys are {sorted(spec)}")
     roles_ = spec.get("roles") if isinstance(spec.get("roles"), list) else []
     if [r.get("id") for r in roles_] != WORKERS: bad.append(f"{t9}: the roles are {[r.get('id') for r in roles_]}, want {WORKERS} in that order"); continue
@@ -2158,8 +2170,10 @@ for ph in ("test", "real"):
     # one source for the models: the chart's per-worker model, as the RC lines' direct-lines has it; naila's is default
     lines = dict(l.split() for l in cfg.get("direct-lines", "").splitlines() if l.strip())
     models = {**lines, "naila": "default", "trader": "sonnet", "researcher": "sonnet"}   # no direct line: their models are the spec's
+    PAID = {w: {"provider": "openrouter", "model": m, "fixed": True} for w, m in (("trader-qwen", "qwen/qwen3.8-2.4t-a95b"), ("trader-gpt", "openai/gpt-6.1-sol"))}
     for w in WORKERS:
         b, want = ws[w].get("brain"), {"provider": "claude-subscription", "model": models.get(w)}
+        want = PAID.get(w, want)   # the two paid traders: their brain is the chart's, fixed
         if b != want: bad.append(f"{tag}: {w}'s brain is {b!r}, want {want!r} (its model as in direct-lines)")
         k = "harness-CLAUDE.md" if w == "naila" else f"harness-agent-{w}.md"
         if ws[w].get("instructions") != k or k not in cfg: bad.append(f"{tag}: {w}'s instructions are {ws[w].get('instructions')!r}, want {k!r} beside the spec")
@@ -2321,7 +2335,7 @@ else:
         dist = f"{nw}/packages/harness/dist"
         seeds_js = ("const [d, f, bad] = process.argv.slice(1); const { loadWorkerSpecs, parseWorkerSpecs, ROLES_SPEC_VERSION } = await import(`${d}/workers-spec.js`); "
                     "const { checkSeeds } = await import(`${d}/capabilities.js`); const fs = await import('node:fs'); const path = await import('node:path'); "
-                    "if (ROLES_SPEC_VERSION !== 6) throw new Error(`ROLES_SPEC_VERSION ${ROLES_SPEC_VERSION}`); "
+                    "if (ROLES_SPEC_VERSION !== 7) throw new Error(`ROLES_SPEC_VERSION ${ROLES_SPEC_VERSION}`); "
                     "if (bad) { const j = JSON.parse(fs.readFileSync(f, 'utf8')); j.roles.find((r) => r.id === 'ops-oncall').seed.push('budget.read'); "
                     "checkSeeds(parseWorkerSpecs(JSON.stringify(j), (n) => fs.readFileSync(path.join(path.dirname(f), n), 'utf8'))) } "
                     "else checkSeeds(loadWorkerSpecs(f)); console.log('seeds apply')")
@@ -2408,7 +2422,7 @@ else:
                 "const out = []; try { parseWorkerSpecs(spec, () => ''); out.push('spec ok') } catch (e) { out.push(`spec: ${e.message}`) } "
                 "const secrets = Object.fromEntries((JSON.parse(ch) ?? []).map((c) => [c.name, 'x'])); "
                 "try { parseChannelTable(ch, { secrets, test: false }); out.push('channels ok') } catch (e) { out.push(`channels: ${e.message}`) } console.log(out.join('\\n'))")
-    for label, r_, want_spec, want_ch in ((sys.argv[7], old_r, "version must be 6 (got 2): the chart predates pure-core phase 2", "kind must be owner or test"), ("this chart", new_r, "spec ok", "channels ok")):
+    for label, r_, want_spec, want_ch in ((sys.argv[7], old_r, "version must be 7 (got 2): the chart predates pure-core phase 2", "kind must be owner or test"), ("this chart", new_r, "spec ok", "channels ok")):
         try: sj, cj = config(r_)["harness-workers.json"], chans(r_)
         except (KeyError, StopIteration) as e: bad.append(f"{tag}: the {label} render has no spec or HARNESS_CHANNELS: {e!r}"); continue
         p = subprocess.run(["node", "--input-type=module", "-e", guard_js, f"{nw}/packages/harness/dist", sj, cj or "[]"], capture_output=True, text=True)
@@ -3347,7 +3361,7 @@ def sh(lines, env, prefix=""):
 def died(p, *says): return p.returncode == 2 and "started" not in p.stdout and all(s in p.stderr for s in says)
 def started(p): return p.returncode == 0 and p.stdout.strip() == "started"
 
-roles_check = one(lambda l: l == "if (m.ROLES_SPEC_VERSION === 6) return")   # the roles spec 6 guard (workers by plan Task 18; === 5 from plan 7b Task 8, a one-line === 4 check before)
+roles_check = one(lambda l: l == "if (m.ROLES_SPEC_VERSION === 7) return")   # the roles spec 7 guard (the traders side by side; 6 from workers by plan Task 18; === 5 from plan 7b Task 8, a one-line === 4 check before)
 prepare_at = one(lambda l: l.startswith('  out=$(node "$PREPARE" '))   # in prepare_runs since workers by plan Task 18 (unindented before)
 settings_at = one(lambda l: l.startswith("# Settings:"))
 lead_at = one(lambda l: l.startswith("LEAD=$(node -e '"))
@@ -3656,7 +3670,20 @@ TRADER_JOBS = [{"id": "practice-trading", "kind": "run", "enabled": True, "role"
                 "service": "trading", "request": "harness-job-practice-trading.txt", "needs": ["trading.read", "trading.practice"], "phase": "real"},
                {"id": "practice-report", "kind": "report", "enabled": True, "role": "trader", "label": "practice report", "when": {"weekday": "Mon"}, "service": "trading",
                 "needs": ["trading.read"], "phase": "real"}]
-ALL_JOBS = [("monthly-review", True), ("due-today", True), ("monday-spending", False), ("practice-trading", True), ("practice-report", True)]
+# the traders side by side: six more, off until SIDE_ON (they are switched on together, by a commit of their own)
+SIDE_ON = os.environ["SIDE_ON"] == "1"
+DAY = {"daily": True, "at": "08:00", "until": "22:00"}
+def side(i, kind, role, label, account, **kw):
+    needs = kw.pop("needs", ["trading.read", "trading.practice"])
+    return {"id": i, "kind": kind, "enabled": SIDE_ON, "role": role, "label": label, "service": "trading", "account": account, "needs": needs, "phase": "real", **kw}
+SIDE_JOBS = [side("practice-trading-qwen", "run", "trader-qwen", "Qwen practice run", "qwen", when=DAY, request="harness-job-practice-trading.txt"),
+             side("practice-trading-gpt", "run", "trader-gpt", "GPT practice run", "gpt", when=DAY, request="harness-job-practice-trading.txt"),
+             side("practice-trend", "rule", "trader", "trend rule run", "trend", when=DAY),
+             side("practice-report-qwen", "report", "trader-qwen", "Qwen practice report", "qwen", when={"weekday": "Mon"}, needs=["trading.read"]),
+             side("practice-report-gpt", "report", "trader-gpt", "GPT practice report", "gpt", when={"weekday": "Mon"}, needs=["trading.read"]),
+             side("practice-comparison", "report", "trader", "practice comparison", "comparison", when={"weekday": "Mon"}, needs=["trading.read"])]
+TRADER_JOBS += SIDE_JOBS
+ALL_JOBS = [("monthly-review", True), ("due-today", True), ("monday-spending", False), ("practice-trading", True), ("practice-report", True), *((j["id"], SIDE_ON) for j in SIDE_JOBS)]
 RETIRED = ("VIEW_FILE", "FINANCE_NOTES_ROOT")
 VALUES = yaml.safe_load(open("helm/assistant/values.yaml"))
 JOBS = VALUES["harness"]["schedules"]
@@ -3672,7 +3699,7 @@ PROFILE = {"timeZone": "Asia/Jakarta", "quietUntil": "07:00", "currency": {"code
 # two since Task 16, naila and pool (finance-bookkeeper, finance-advisor and ops-oncall left Git: the engine manages them)
 PLACES = [{"conversation": c, "channel": "discord", "ref": r} for c, r in (("naila", "1566334318752567368"), ("pool", "1566334486054961293"))]
 # the web channel (2026-12-01): each permanent role and the pool, by its own id
-PLACES += [{"conversation": c, "channel": "web", "ref": c} for c in ("naila", "pool", "finance-bookkeeper", "finance-advisor", "ops-oncall", "trader")]
+PLACES += [{"conversation": c, "channel": "web", "ref": c} for c in ("naila", "pool", "finance-bookkeeper", "finance-advisor", "ops-oncall", "trader", "trader-qwen", "trader-gpt")]
 # plan 7a Task 17: setup spec 3 adds the budgets (each paid provider's monthly budget and per-run cap: the API's 5 and 1
 # since brain pool Task 16, OpenRouter's 10 and 1; no daily alert until Task 19) and the provider settings (the owner-scope roles' session
 # resume on the subscription; no cacheTtl, no subscription cap)
@@ -3697,7 +3724,7 @@ MEMORY_PROD = {**MEMORY, "remake": {"maxRunsPerRole": 9}}
 tag = "the profile equals today's literals"
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = setup(r)
-    if not isinstance(s, dict) or sorted(s) != ["budgets", "files", "memory", "places", "profile", "providerSettings", "schedules", "version"] or s["version"] != 6: bad.append(f"{tag}: the {label} setup file is {s!r}"); continue
+    if not isinstance(s, dict) or sorted(s) != ["budgets", "files", "memory", "places", "profile", "providerSettings", "schedules", "version"] or s["version"] != 7: bad.append(f"{tag}: the {label} setup file is {s!r}"); continue
     if s["budgets"] != BUDGETS: bad.append(f"{tag}: the {label} budgets are {s['budgets']!r}, want {BUDGETS!r}")
     if s["files"] != FILES: bad.append(f"{tag}: the {label} files settings are {s['files']!r}, want {FILES!r}")
     if s["providerSettings"] != PSETTINGS: bad.append(f"{tag}: the {label} provider settings are {s['providerSettings']!r}, want {PSETTINGS!r}")
@@ -3756,7 +3783,7 @@ tag = "finance disabled with an enabled job that uses it fails the render; with 
 if not fails(p := render(*NOFIN), "harness.schedules.monthly-review uses finance, which harness.services leaves disabled"): bad.append(f"{tag}: exit {p.returncode} {p.stderr.strip()[-300:]!r}")
 p = render(*NOFIN, *jobs_with(lambda js: by(js, "monthly-review").update(enabled=False)))
 if p.returncode != 0: bad.append(f"{tag}: with monthly-review disabled (monday-spending already off) the render fails: {p.stderr.strip()[-300:]}")
-elif [j.get("enabled") for j in ((setup(loads(p.stdout)) or {}).get("schedules") or {}).get("jobs", [])] != [False, True, False, True, True]: bad.append(f"{tag}: the setup file is {setup(loads(p.stdout))!r}")
+elif [j.get("enabled") for j in ((setup(loads(p.stdout)) or {}).get("schedules") or {}).get("jobs", [])] != [False, True, False, True, True, *[SIDE_ON] * 6]: bad.append(f"{tag}: the setup file is {setup(loads(p.stdout))!r}")
 if not fails(p := render(*NOFIN, *jobs_with(lambda js: (by(js, "monthly-review").update(enabled=False), by(js, "monday-spending").update(enabled=True)))),
              "harness.schedules.monday-spending uses finance, which harness.services leaves disabled"): bad.append(f"{tag}: the Monday review enabled: exit {p.returncode} {p.stderr.strip()[-300:]!r}")
 tag = "a bad profile path and a missing request file fail the render"
@@ -3778,7 +3805,7 @@ for what, args, says in (
         ("a missing request file", jobs_with(lambda js: js.append(EXTRA)), "harness.schedules.weekly.request files/schedules/weekly.txt is missing"),
         ("a request other than harness-job-<id>.txt", jobs_with(lambda js: by(js, "monday-spending").update(request="harness-job-monday.txt")),
          "harness.schedules.monday-spending.request must be harness-job-monday-spending.txt"),
-        ("a job without an id", jobs_with(lambda js: js.append({k: v for k, v in EXTRA.items() if k != "id"})), "harness.schedules[5] has no id"),
+        ("a job without an id", jobs_with(lambda js: js.append({k: v for k, v in EXTRA.items() if k != "id"})), "harness.schedules[11] has no id"),
         ("a job listed twice", jobs_with(lambda js: js.append(copy.deepcopy(js[1]))), "harness.schedules: due-today is listed twice"),
         ("enabled yes", jobs_with(lambda js: by(js, "due-today").update(enabled="yes")), "harness.schedules.due-today.enabled must be true or false"),
         ("no enabled", jobs_with(lambda js: by(js, "due-today").pop("enabled")), "harness.schedules.due-today.enabled must be true or false"),
@@ -3895,7 +3922,7 @@ console.log(JSON.stringify({ jobs: s.jobs.map((j) => [j.id, j.kind, j.enabled]),
         if p.returncode != 0: bad.append(f"{tag}: the {label} render is refused: {(p.stderr or p.stdout).strip()[-400:]}"); continue
         out[label] = json.loads(p.stdout)
         if out[label]["jobs"] != [["monthly-review", "run", True], ["due-today", "digest", True], ["monday-spending", "ask", False], ["practice-trading", "run", True],
-                                  ["practice-report", "report", True]]: bad.append(f"{tag}: the {label} jobs parse as {out[label]['jobs']}")
+                                  ["practice-report", "report", True], *([j["id"], j["kind"], SIDE_ON] for j in SIDE_JOBS)]: bad.append(f"{tag}: the {label} jobs parse as {out[label]['jobs']}")
         if "for 2026-10-05." not in out[label]["practice"] or "{" in out[label]["practice"]: bad.append(f"{tag}: the {label} practice request expands to {out[label]['practice']!r}")
     # the check bites: the image refuses a TZ other than the profile's, a retired variable, and a bad setup
     tag = "the built image refuses a TZ other than the profile's, VIEW_FILE and a job needing a capability its role can't hold"
@@ -3951,8 +3978,8 @@ def ctr(r, n): return next((c for c in r[H]["spec"]["template"]["spec"]["contain
 def val(r, k): return next((e.get("value") for e in (ctr(r, "harness") or {}).get("env", []) if e["name"] == k), None)
 bad = []
 sl = test[CMH]["data"]["harness-start.sh"].splitlines()
-OLD = "this naila image predates the practice trader (daily runs and reports): deploy the image that ships with this chart, or roll both back (revert the promote merge)"   # plan 7b's text (the memory) before the practice trader's Task 10
-NEWER = "this naila image reads setup spec 7, newer than this chart's 6: deploy the chart that ships with this image, or roll the image back (revert the promote merge)"   # plan 7a Task 17: worded both ways
+OLD = "this naila image predates the traders side by side: deploy the image that ships with this chart, or roll both back (revert the promote merge)"   # the practice trader's text until the traders side by side
+NEWER = "this naila image reads setup spec 8, newer than this chart's 7: deploy the chart that ships with this image, or roll the image back (revert the promote merge)"   # plan 7a Task 17: worded both ways
 REFUSES = "the image refuses this chart's setup: "
 NW = os.environ.get("NAILA_WORKTREE", "")
 DIST, VDIST = f"{NW}/packages/harness/dist", f"{NW}/packages/vault-mcp/dist"
@@ -3966,7 +3993,7 @@ def started(p): return p.returncode == 0 and p.stdout.strip().endswith("started"
 def one(pred): return [i for i, l in enumerate(sl) if pred(l)]
 
 # where the block is
-tag = "harness-start dies on an image whose SETUP_SPEC_VERSION is not 6"   # 5 before the practice trader's Task 10, 4 before plan 7b's rebase onto file actions, 3 before file actions Task 17 and plan 7b Task 18, 2 before plan 7a Task 17, 1 before pure core phase 6 Task 13
+tag = "harness-start dies on an image whose SETUP_SPEC_VERSION is not 7"   # 6 before the traders side by side, 5 before the practice trader's Task 10, 4 before plan 7b's rebase onto file actions, 3 before file actions Task 17 and plan 7b Task 18, 2 before plan 7a Task 17, 1 before pure core phase 6 Task 13
 mk = one(lambda l: l == "# PAIRING: the image's setup")
 end = [j for j in range(mk[0], len(sl)) if sl[j] == "fi"][:1] if len(mk) == 1 else []
 svc_end = one(lambda l: l.startswith("})().catch(") and l.endswith(' "$SERVICES_JS"'))
@@ -3996,7 +4023,7 @@ def config(r, setup=None):
     if setup is not None: open(os.path.join(d, "harness-setup.json"), "w").write(setup if isinstance(setup, str) else json.dumps(setup))
     return d
 def prof(r): return json.loads(r[CMH]["data"]["harness-setup.json"])
-SETUP_OK = ("export const SETUP_SPEC_VERSION = 6\n"
+SETUP_OK = ("export const SETUP_SPEC_VERSION = 7\n"
             "export function parseSetup(raw, file, read) { const s = JSON.parse(raw); for (const j of s.schedules.jobs) if (j.request) read(j.request); return { profile: s.profile, jobs: [], places: s.places, budgets: s.budgets, providerSettings: s.providerSettings, memory: s.memory, files: s.files } }\n")
 LAYOUT_OK = ("const D = JSON.stringify({ system: 'Naila', finance: 'Finance', inbox: 'Inbox', daily: 'Daily', testFolder: 'Harness-test' })\n"
              "export const vaultLayout = (p) => ({ workspaces: `${p.system}/Workspace` })\n"
@@ -4011,18 +4038,18 @@ def stub_pairing(setup_js=SETUP_OK, layout_js=LAYOUT_OK, r=test, setup=None, **k
     d, cfg = stub(setup_js, layout_js), config(r, setup)
     p = pairing(f"{d}/h", f"{d}/v", cfg, **kw); shutil.rmtree(d); shutil.rmtree(cfg); return p, d
 
-if not started(p := stub_pairing()[0]) or shown(p) != "Harness-test|Finance|Naila/Workspace|": bad.append(f"{tag}: refuses (or misreads) an image with SETUP_SPEC_VERSION 6: exit {p.returncode} {p.stderr.strip()!r} {p.stdout!r}")
+if not started(p := stub_pairing()[0]) or shown(p) != "Harness-test|Finance|Naila/Workspace|": bad.append(f"{tag}: refuses (or misreads) an image with SETUP_SPEC_VERSION 7: exit {p.returncode} {p.stderr.strip()!r} {p.stdout!r}")
 p, d = stub_pairing(None)
 if not died(p, OLD, f"cannot load {d}/h/setup.js: ", "Cannot find module"): bad.append(f"{tag}: an image without setup.js: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying cannot load <path>: <the import error>: {OLD}")
 p, d = stub_pairing("throw new Error('setup boom')\n")
 if not died(p, OLD, f"cannot load {d}/h/setup.js: setup boom"): bad.append(f"{tag}: a setup.js that throws: exit {p.returncode} {p.stderr.strip()!r}")
-for what, v in (("SETUP_SPEC_VERSION 5 (plan 7b: no daily runs or reports)", "5"), ("SETUP_SPEC_VERSION 4 (file actions: no memory)", "4"), ("SETUP_SPEC_VERSION 3 (plan 7a: no files settings or memory)", "3"), ("SETUP_SPEC_VERSION 2 (pure-core phase 6: no budgets or provider settings)", "2"),
+for what, v in (("SETUP_SPEC_VERSION 6 (the practice trader: one account)", "6"), ("SETUP_SPEC_VERSION 5 (plan 7b: no daily runs or reports)", "5"), ("SETUP_SPEC_VERSION 4 (file actions: no memory)", "4"), ("SETUP_SPEC_VERSION 3 (plan 7a: no files settings or memory)", "3"), ("SETUP_SPEC_VERSION 2 (pure-core phase 6: no budgets or provider settings)", "2"),
                 ("SETUP_SPEC_VERSION 1 (phase 4: no places)", "1"), ("SETUP_SPEC_VERSION 0", "0"), ('SETUP_SPEC_VERSION "6"', '"6"'), ("no SETUP_SPEC_VERSION", None)):
-    js = SETUP_OK.replace("export const SETUP_SPEC_VERSION = 6\n", "" if v is None else f"export const SETUP_SPEC_VERSION = {v}\n")
+    js = SETUP_OK.replace("export const SETUP_SPEC_VERSION = 7\n", "" if v is None else f"export const SETUP_SPEC_VERSION = {v}\n")
     if not died(p := stub_pairing(js)[0], OLD) or "newer than" in p.stderr: bad.append(f"{tag}: an image with {what}: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {OLD!r}")
 # plan 7a Task 17 (worded both ways): an image newer than the chart says so, and names the chart as the older side
-js = SETUP_OK.replace("export const SETUP_SPEC_VERSION = 6\n", "export const SETUP_SPEC_VERSION = 7\n")
-if not died(p := stub_pairing(js)[0], NEWER) or OLD in p.stderr: bad.append(f"{tag}: an image with SETUP_SPEC_VERSION 7: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {NEWER!r} (and not that the image predates the chart)")
+js = SETUP_OK.replace("export const SETUP_SPEC_VERSION = 7\n", "export const SETUP_SPEC_VERSION = 8\n")
+if not died(p := stub_pairing(js)[0], NEWER) or OLD in p.stderr: bad.append(f"{tag}: an image with SETUP_SPEC_VERSION 8: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {NEWER!r} (and not that the image predates the chart)")
 p, d = stub_pairing(layout_js=None)
 if not died(p, OLD, f"cannot load {d}/v/layout.js: "): bad.append(f"{tag}: an image without vault-mcp's layout.js: exit {p.returncode} {p.stderr.strip()!r}")
 tag = "harness-start dies when the image refuses the chart's setup"
@@ -4054,36 +4081,42 @@ if HAVE:
     # refusal carries the setup's own `setup: <file>:` prefix, so it is matched by substring
     bent = prof(prod); bent["version"] = 1; bent.pop("places", None); bent["profile"]["paths"]["views"].pop("places", None)
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 6 (got 1): the chart predates pure-core phase 6 (places)"): bad.append(f"{tag}: the built image accepts a setup of version 1: exit {p.returncode} {p.stderr.strip()!r}")
+    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 7 (got 1): the chart predates pure-core phase 6 (places)"): bad.append(f"{tag}: the built image accepts a setup of version 1: exit {p.returncode} {p.stderr.strip()!r}")
     # plan 7a Task 17: the built image refuses promote 1's chart's setup (version 2, no budgets or provider settings), with
     # naila Task 10's text naming the chart as the older side
     bent = prof(prod); bent["version"] = 2; bent.pop("budgets", None); bent.pop("providerSettings", None)
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 6 (got 2): the chart predates plan 7a (budgets and provider settings)"): bad.append(f"{tag}: the built image accepts a setup of version 2: exit {p.returncode} {p.stderr.strip()!r}")
+    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 7 (got 2): the chart predates plan 7a (budgets and provider settings)"): bad.append(f"{tag}: the built image accepts a setup of version 2: exit {p.returncode} {p.stderr.strip()!r}")
     # file actions Task 17: the built image refuses b991dd4's setup (version 3, no files settings, nor plan 7b's memory), with
     # naila Task 3's text naming the chart as the older side
     bent = prof(prod); bent["version"] = 3; bent.pop("files", None); bent.pop("memory", None); bent["profile"]["paths"]["views"].pop("memory", None)
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 6 (got 3): the chart predates file actions (the files settings)"): bad.append(f"{tag}: the built image accepts a setup of version 3: exit {p.returncode} {p.stderr.strip()!r}")
+    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 7 (got 3): the chart predates file actions (the files settings)"): bad.append(f"{tag}: the built image accepts a setup of version 3: exit {p.returncode} {p.stderr.strip()!r}")
     # plan 7b Task 18: the built image refuses a file actions chart's setup (version 4, no memory or memory view), with naila
     # Task 10's text naming the chart as the older side
     bent = prof(prod); bent["version"] = 4; bent.pop("memory", None); bent["profile"]["paths"]["views"].pop("memory", None)
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 6 (got 4): the chart predates plan 7b (memory limits and the memory view)"): bad.append(f"{tag}: the built image accepts a setup of version 4: exit {p.returncode} {p.stderr.strip()!r}")
+    if not died(p, REFUSES + "setup: ", "harness-setup.json: version must be 7 (got 4): the chart predates plan 7b (memory limits and the memory view)"): bad.append(f"{tag}: the built image accepts a setup of version 4: exit {p.returncode} {p.stderr.strip()!r}")
     # the practice trader's Task 10: the built image refuses plan 7b's chart's setup (version 5: the same keys, no daily run or
     # report job), with naila's text naming the chart as the older side; then <git-ref>'s own render, while its setup is 5
-    PREDATES = "harness-setup.json: version must be 6 (got 5): the chart predates the practice trader (daily runs and reports)"
+    PREDATES = "harness-setup.json: version must be 7 (got 5): the chart predates the practice trader (daily runs and reports)"
     bent = prof(prod); bent["version"] = 5
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
     if not died(p, REFUSES + "setup: ", PREDATES): bad.append(f"{tag}: the built image accepts a setup of version 5: exit {p.returncode} {p.stderr.strip()!r}")
+    # the traders side by side: the built image refuses the practice trader's setup (version 6: one account), then <git-ref>'s own
+    # render, while its setup is 6
+    PREDATES = "harness-setup.json: version must be 7 (got 6): the chart predates the traders side by side"
+    bent = prof(prod); bent["version"] = 6
+    cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
+    if not died(p, REFUSES + "setup: ", PREDATES): bad.append(f"{tag}: the built image accepts a setup of version 6: exit {p.returncode} {p.stderr.strip()!r}")
     ref_raw = ((prod_ref.get(CMH) or {}).get("data") or {}).get("harness-setup.json")
-    if not ref_raw or json.loads(ref_raw).get("version") != 5: print(f"NOTICE: the {ref} render's setup is not version 5: the built image's refusal of it was skipped")
+    if not ref_raw or json.loads(ref_raw).get("version") != 6: print(f"NOTICE: the {ref} render's setup is not version 6: the built image's refusal of it was skipped")
     else:
         cfg = config(prod_ref); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-        if not died(p, REFUSES + "setup: ", PREDATES): bad.append(f"{tag}: the built image accepts the {ref} chart's setup 5: exit {p.returncode} {p.stderr.strip()!r}")
-    bent = prof(prod); bent["version"] = 7
+        if not died(p, REFUSES + "setup: ", PREDATES): bad.append(f"{tag}: the built image accepts the {ref} chart's setup 6: exit {p.returncode} {p.stderr.strip()!r}")
+    bent = prof(prod); bent["version"] = 8
     cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
-    if not died(p, REFUSES + "setup: ", "version must be 6 (got 7)"): bad.append(f"{tag}: the built image accepts a setup of version 7: exit {p.returncode} {p.stderr.strip()!r}")
+    if not died(p, REFUSES + "setup: ", "version must be 7 (got 8)"): bad.append(f"{tag}: the built image accepts a setup of version 8: exit {p.returncode} {p.stderr.strip()!r}")
     for k in ("budgets", "providerSettings", "memory", "files"):
         bent = prof(prod); bent.pop(k, None)
         cfg = config(prod, bent); p = pairing(DIST, VDIST, cfg); shutil.rmtree(cfg)
@@ -4197,13 +4230,13 @@ if r is not None:
 
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("setup pairing: harness-start pairs with the image's setup (spec version 6, parseSetup" + (", the built image" if HAVE else "")
+print("setup pairing: harness-start pairs with the image's setup (spec version 7, parseSetup" + (", the built image" if HAVE else "")
       + "), VAULT_EXCLUDE names the profile's test folder; the vault servers get VAULT_PATHS only for a non-default profile; P8, the allow check and the write guard's root follow the profile")
 PY
 # Pure core phase 5 Task 9: the roles spec 4 (every role's lifecycle; hireable on a temporary role alone), both sides:
 #  - naila's parseWorkerSpecs and start checks (NAILA_WORKTREE's built dist: loadWorkerSpecs, the roster, checkSeeds,
 #    checkServiceUse, parseSetup and checkSchedules as phase 4 runs them) accept the prod and staging (harness on) renders, the
-#    researcher temporary and hireable, the other five permanent; the core's own rules bite: a quarantined permanent role (the
+#    researcher temporary and hireable, the other seven permanent; the core's own rules bite: a quarantined permanent role (the
 #    chart renders it: the rule is the core's) and a temporary job role are refused;
 #  - the prod render pairs with the built image: harness-start's roles-spec guard, extracted as rendered, exits 0 on its dist;
 #  - the render fails on a role without lifecycle (or another value), hireable on a permanent role or not a boolean, a temporary
@@ -4230,7 +4263,7 @@ HAVE = bool(NW) and all(os.path.isfile(f"{DIST}/{f}") for f in ("workers-spec.js
 if not HAVE: print("NOTICE: NAILA_WORKTREE has no built dist: the roles spec 4 was not run through naila's parseWorkerSpecs, start checks and harness-start's guard")
 bad = []
 LIFE = {"naila": ["permanent", False, False], "finance-bookkeeper": ["permanent", False, False], "finance-advisor": ["permanent", False, False],
-        "ops-oncall": ["permanent", False, False], "trader": ["permanent", False, False], "researcher": ["temporary", True, True]}   # [lifecycle, hireable, quarantined]
+        "ops-oncall": ["permanent", False, False], "trader": ["permanent", False, False], "trader-qwen": ["permanent", False, False], "trader-gpt": ["permanent", False, False], "researcher": ["temporary", True, True]}   # [lifecycle, hireable, quarantined]
 
 # naila's parser and start checks on a render's /config (the two ConfigMaps) and the harness container's env
 JS = r"""
@@ -4335,11 +4368,11 @@ if HAVE:
     tag = "the prod render pairs with the built image"
     sl = prod[HC]["data"]["harness-start.sh"].splitlines()
     sj = [i for i, l in enumerate(sl) if l == "SPEC_JS=/naila/packages/harness/dist/workers-spec.js"]
-    # plan 7b Task 8: the guard is a block now (SPEC_JS= to the node -e call's last line), testing m.ROLES_SPEC_VERSION === 6
-    # (=== 5 until workers by plan Task 18)
+    # plan 7b Task 8: the guard is a block now (SPEC_JS= to the node -e call's last line), testing m.ROLES_SPEC_VERSION === 7
+    # (=== 6 until the traders side by side, 5 until workers by plan Task 18)
     se = [j for j in range(sj[0], len(sl)) if sl[j].endswith(' "$SPEC_JS"')][:1] if len(sj) == 1 else []
-    sc = [i for i in range(sj[0], se[0] + 1) if sl[i] == "if (m.ROLES_SPEC_VERSION === 6) return"] if se else []
-    if len(sj) != 1 or len(sc) != 1 or not sj[0] < sc[0]: bad.append(f"{tag}: want one SPEC_JS= line, then one roles spec 6 guard (got {len(sj)}, {len(sc)})")
+    sc = [i for i in range(sj[0], se[0] + 1) if sl[i] == "if (m.ROLES_SPEC_VERSION === 7) return"] if se else []
+    if len(sj) != 1 or len(sc) != 1 or not sj[0] < sc[0]: bad.append(f"{tag}: want one SPEC_JS= line, then one roles spec 7 guard (got {len(sj)}, {len(sc)})")
     else:
         snippet = "\n".join(sl[sj[0]:se[0] + 1]).replace("/naila/packages/harness/dist/", DIST + "/")
         p = subprocess.run(["bash", "-c", 'set -eu; die() { echo "harness-start: $*" >&2; exit 2; }\n' + snippet + "\necho started"], capture_output=True, text=True)
@@ -4406,7 +4439,7 @@ if diffs and HAVE:
     if want not in (q := naila(prod_ref)).stderr: bad.append(f"{tag}: exit {q.returncode} {why(q)!r}, want {want!r}")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
-print("roles spec 4: the researcher temporary and hireable, the other five permanent" + (", naila's parser and start checks accept it, the prod render pairs with the built image" if HAVE else "")
+print("roles spec 4: the researcher temporary and hireable, the other seven permanent" + (", naila's parser and start checks accept it, the prod render pairs with the built image" if HAVE else "")
       + "; bad lifecycle, hireable, a temporary lead or RC line or place fail the render" + (f"; the render is {ref}'s but for those" if diffs else ""))
 PY
 # Pure core phase 6 Task 13: setup spec 2, the Git base of channel places (harness.places), both sides:
@@ -4702,7 +4735,7 @@ PSETTINGS = {"claude-subscription": {"resume": {"roles": OWNER, "maxInputTokens"
 tag = f"the prod render's budgets.providers equal {json.dumps(API)}, its provider settings resume the owner roles"
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = setup(r) or {}
-    if s.get("version") != 6: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 6")   # 3 until file actions Task 17 and plan 7b Task 18, 4 until the rebase, 5 until the practice trader's Task 10
+    if s.get("version") != 7: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 7")   # 6 until the traders side by side, 3 until file actions Task 17 and plan 7b Task 18, 4 until the rebase, 5 until the practice trader's Task 10
     if s.get("budgets") != BUDGETS: bad.append(f"{tag}: the {label} budgets are {s.get('budgets')!r}, want {BUDGETS!r}")
     if s.get("providerSettings") != PSETTINGS: bad.append(f"{tag}: the {label} provider settings are {s.get('providerSettings')!r}, want {PSETTINGS!r}")
     if "cacheTtl" in json.dumps(s.get("providerSettings")): bad.append(f"{tag}: the {label} provider settings set a cacheTtl (the 1h default stays until the verdict)")
@@ -5014,7 +5047,7 @@ tag = "the prod render's summary is the roles spec 5's"
 for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
     s = spec(r)
     if s is None: bad.append(f"{tag}: the {label} render has no JSON harness-workers.json"); continue
-    if s.get("version") != 6: bad.append(f"{tag}: the {label} spec's version is {s.get('version')!r}, want 6")   # 5 until workers by plan Task 18 (its block, this file's last, checks restart and texts)
+    if s.get("version") != 7: bad.append(f"{tag}: the {label} spec's version is {s.get('version')!r}, want 7")   # 6 until the traders side by side, 5 until workers by plan Task 18 (its block, this file's last, checks restart and texts)
     if s.get("summary") != SUMMARY: bad.append(f"{tag}: the {label} summary is {json.dumps(s.get('summary'))}, want {json.dumps(SUMMARY)}")
     if '"summary":{"brain":{"model":"default","provider":"claude-subscription"},"maxChars":60000}' not in r[HC]["data"]["harness-workers.json"]: bad.append(f"{tag}: the {label} harness-workers.json does not render the summary as one JSON object with maxChars 60000")
 if HAVE:
@@ -5647,6 +5680,9 @@ if HAVE:
     q = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True)
     CT = json.loads(q.stdout) if q.returncode == 0 else {}
     if not CT: bad.append(f"{tag}: could not read the built CAPABILITY_TOOLS: {q.stderr.strip()[-200:]}")
+    # the two new traders hold trading.practice without these: the image never offers them there (extending and the new traders'
+    # switches are the first trader's conversation's alone, naila engine.ts)
+    NEVER = [f"mcp__core__trading_{t}" for t in ("extend", "extend_new", "trend_pause", "trend_resume")]
     for r_ in spec["roles"]:
         if "ceiling" not in r_: continue
         mine = {"core", *(s_["name"] for s_ in r_.get("servers", []))}
@@ -5654,7 +5690,8 @@ if HAVE:
             t_ = CT.get(c_, {})
             need = [*t_.get("builtins", []), *(x for x in t_.get("mcp", []) if x.split("__")[1] in mine)]
             miss = [x for x in need if x not in r_["ceiling"]]
-            if miss: bad.append(f"{tag}: {r_['id']}'s ceiling lacks {miss} ({c_})")
+            never = NEVER if r_["id"] in ("trader-qwen", "trader-gpt") and c_ == "trading.practice" else []
+            if miss != never: bad.append(f"{tag}: {r_['id']}'s ceiling lacks {miss} ({c_})")
     for c_, ts in (("files.process", ["mcp__core__file_unzip", "mcp__core__file_zip", "mcp__core__image_convert", "mcp__core__csv_query"]), ("files.send", ["mcp__core__attach_file"]),
                    ("calc.use", ["mcp__core__calculate"]), ("files.write", ["mcp__core__workspace_delete", "mcp__core__workspace_move", "mcp__core__workspace_copy"])):
         if CT and not set(ts) <= set(CT.get(c_, {}).get("mcp", [])): bad.append(f"{tag}: the built {c_} does not grant {ts}: {CT.get(c_)!r}")
@@ -5666,7 +5703,7 @@ tag = "the instruction lines: the calculator in naila's, the finance workers' an
 CALC = "Any sum, split or percentage of money: use calculate, never mental arithmetic."
 DESK = 'What your file actions make sits on your desk for a day (gone after a restart); when the user says "keep it", copy it into your workspace with workspace_copy (ask once for files.write with propose_capability_change if it is off).'
 cm = prod[CMC]["data"]
-for k, lines in (("harness-CLAUDE.md", (CALC, DESK)), ("harness-agent-finance-bookkeeper.md", (CALC,)), ("harness-agent-finance-advisor.md", (CALC,)), ("harness-agent-ops-oncall.md", ()), ("harness-agent-researcher.md", ()), ("harness-agent-trader.md", (CALC,))):
+for k, lines in (("harness-CLAUDE.md", (CALC, DESK)), ("harness-agent-finance-bookkeeper.md", (CALC,)), ("harness-agent-finance-advisor.md", (CALC,)), ("harness-agent-ops-oncall.md", ()), ("harness-agent-researcher.md", ()), ("harness-agent-trader.md", (CALC,)), ("harness-agent-trader-qwen.md", (CALC,)), ("harness-agent-trader-gpt.md", (CALC,))):
     for t in (CALC, DESK):
         n = cm.get(k, "").count(t)
         if n != (1 if t in lines else 0): bad.append(f"{tag}: {k} holds {t[:40]!r}… {n} times")
@@ -5738,7 +5775,7 @@ if "memory" in (VALUES["values.staging.yaml"].get("harness") or {}): bad.append(
 for label, r, want in (("prod", prod, {**MEMORY, "remake": REMAKE}), ("test phase", test, {**MEMORY, "remake": REMAKE}), ("real phase", real, {**MEMORY, "remake": REMAKE}),
                        ("staging (harness on)", staging_on, MEMORY)):
     s = setup(r) or {}
-    if s.get("version") != 6: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 6 (5 until the practice trader's Task 10)")
+    if s.get("version") != 7: bad.append(f"{tag}: the {label} setup's version is {s.get('version')!r}, want 7 (6 until the traders side by side)")
     if s.get("memory") != want: bad.append(f"{tag}: the {label} memory is {s.get('memory')!r}, want {want!r}")
     if ((s.get("profile") or {}).get("paths") or {}).get("views", {}).get("memory") != "Memory.md": bad.append(f"{tag}: the {label} views.memory is not Memory.md")
     if list(s)[-1:] != ["memory"]: bad.append(f"{tag}: the {label} setup's keys are {list(s)}, want memory last (the core's TOP_KEYS order)")
@@ -5796,7 +5833,7 @@ if p.returncode != 0 or "remake" in ((setup(loads(p.stdout)) or {}).get("memory"
 ROLES = VALUES["values.yaml"]["harness"]["roleSpec"]["roles"]
 PERM = [x["id"] for x in ROLES if x.get("lifecycle") == "permanent" and x.get("ceiling")]
 tag = "every permanent role's tools.md lists the three memory tools; the researcher's lists none"
-if PERM != ["finance-bookkeeper", "finance-advisor", "ops-oncall", "trader"]: bad.append(f"{tag}: the permanent roles with a ceiling are {PERM}")
+if PERM != ["finance-bookkeeper", "finance-advisor", "ops-oncall", "trader", "trader-qwen", "trader-gpt"]: bad.append(f"{tag}: the permanent roles with a ceiling are {PERM}")
 for w in PERM:
     ts = open(f"helm/assistant/files/modes/harness/{w}.tools.md").read().strip().split(", ")
     i = ts.index("mcp__core__self_note_undo") if "mcp__core__self_note_undo" in ts else -1
@@ -5817,7 +5854,7 @@ if HAVE:
 
 # the instructions: one standing-fact paragraph right after the self-note paragraph, in every permanent role's file
 KEYS = {"naila": "harness-CLAUDE.md", "finance-bookkeeper": "harness-agent-finance-bookkeeper.md", "finance-advisor": "harness-agent-finance-advisor.md", "ops-oncall": "harness-agent-ops-oncall.md",
-        "trader": "harness-agent-trader.md"}
+        "trader": "harness-agent-trader.md", "trader-qwen": "harness-agent-trader-qwen.md", "trader-gpt": "harness-agent-trader-gpt.md"}
 HEAD = "Facts and plans the user states about themselves or their life ("
 SAYS = ["are standing facts: save each with standing_save the moment the user says it in your conversation, quoting their whole message exactly, with one line on what it changes; replace an older line it contradicts (replaces) and remove one they say no longer holds.",
         "If the fact sits inside a long message (over 600 characters), ask the user to say it in a short message of its own.",
@@ -6014,7 +6051,7 @@ for label, a, b, on in diffs:
            + f"{' and, roles spec 4 at the ref, Task 8: the roles spec and its guard' if roles4 else ''} and the checksums)")
     if on:
         if (setup(b) or {}).get("version") != (4 if files_ref else 3): bad.append(f"{tag}: the ref's harness-setup.json is not version {4 if files_ref else 3}"); continue
-        if (setup(a) or {}).get("version") != 6: bad.append(f"{tag}: its harness-setup.json is not version 6")
+        if (setup(a) or {}).get("version") != 7: bad.append(f"{tag}: its harness-setup.json is not version 7")
         if checksum(a) is None or checksum(a) == checksum(b): bad.append(f"{tag}: the harness checksum is {checksum(a)!r}, the ref's {checksum(b)!r}: want a new one")
         # harness-start.sh: Task 18's setup guard (and Task 8's roles guard) and comments, once workers by plan Task 13's
         # private-root lines and file actions' desk lines are undone (the desk lines unless the ref has them too)
@@ -6034,8 +6071,8 @@ for label, a, b, on in diffs:
 if diffs and HAVE:
     # the pairing guard, new image and old chart: the built core refuses <git-ref>'s setup 3 or 4, naming the chart as older
     tag = f"naila's built core refuses the {ref} chart's setup {ref_setup}"
-    want = ("version must be 6 (got 4): the chart predates plan 7b (memory limits and the memory view)" if files_ref
-            else "version must be 6 (got 3): the chart predates file actions (the files settings)")
+    want = ("version must be 7 (got 4): the chart predates plan 7b (memory limits and the memory view)" if files_ref
+            else "version must be 7 (got 3): the chart predates file actions (the files settings)")
     q = naila(prod_ref)
     if q.returncode == 0 or want not in q.stderr or "setup: " not in q.stderr: bad.append(f"{tag}: exit {q.returncode} {why(q)!r}, want {want!r}")
 if bad:
@@ -6086,11 +6123,11 @@ if not HAVE: print("NOTICE: NAILA_WORKTREE has no built dist: the roles spec 6 w
 bad = []
 
 RESTART, TEXTS = {"maxWaitMinutes": 20, "minGapMinutes": 10}, {"maxChars": 40000}
-tag = "the workers JSON is version 6 with restart and texts"
+tag = "the workers JSON is version 7 with restart and texts"
 for label, r in (("prod", prod), ("test phase", test), ("real phase", real), ("staging (harness on)", staging_on)):
     s = spec(r)
     if s is None: bad.append(f"{tag}: the {label} render has no JSON harness-workers.json"); continue
-    if s.get("version") != 6: bad.append(f"{tag}: the {label} spec's version is {s.get('version')!r}, want 6")
+    if s.get("version") != 7: bad.append(f"{tag}: the {label} spec's version is {s.get('version')!r}, want 7")
     if s.get("restart") != RESTART or s.get("texts") != TEXTS: bad.append(f"{tag}: the {label} spec's restart and texts are {s.get('restart')!r} and {s.get('texts')!r}, want {RESTART!r} and {TEXTS!r}")
     if list(s) != ["version", "roles", "retired", "summary", "restart", "texts"]: bad.append(f"{tag}: the {label} spec's keys are {list(s)}")
     held = [x.get("id") for x in s.get("roles", []) if "private" in x or "oneJob" in x]
@@ -6269,7 +6306,7 @@ def strip(r, now):
     return r
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
     tag = f"the {label} render differs from {ref}'s only in workers by plan's lists (the workers JSON, the handbooks volumes and env, harness-start.sh, the hook files, naila.md) and the checksums"
-    if spec(b) is not None and spec(b).get("version") == 6: print(f"NOTICE: the {ref} {label} render already has roles spec 6: its whole-render diff was skipped"); continue
+    if spec(b) is not None and spec(b).get("version") >= 6: print(f"NOTICE: the {ref} {label} render already has roles spec 6: its whole-render diff was skipped"); continue
     sa, sb = strip(a, True), strip(b, False)
     for k in sorted(set(sa) | set(sb)):
         if sa.get(k) != sb.get(k): bad.append(f"{tag}: {k[0]}/{k[1]} differs{'' if k in sa and k in sb else ' (on one side only)'}")
@@ -6301,7 +6338,10 @@ PY
 #    the setup's version (6 since the practice trader's Task 10); and, while <git-ref> has no trader, the practice trader's
 #    additions alone (without_trader): its role in harness-workers.json, its two jobs and web place in harness-setup.json,
 #    its request key, its instructions,
-#    naila's one line and the trading service in HARNESS_SERVICES. The rest is <git-ref>'s, byte for byte.
+#    naila's one line and the trading service in HARNESS_SERVICES; and, while <git-ref> has no trader-qwen, the traders side by
+#    side's additions alone (without_side_by_side): version 7 as 6, the two roles and their instructions, the three tools in the
+#    trader's ceiling, the six jobs and the two web places; and, with SIDE_ON=1 against a <git-ref> holding the six off, their
+#    switches alone (switched_off). The rest is <git-ref>'s, byte for byte.
 python3 - "$ref" "$tmp/prod.yaml" "$tmp/prod-ref.yaml" "$tmp/new.yaml" "$tmp/old-harness.yaml" "$tmp/staging.yaml" "$tmp/staging-ref.yaml" <<'PY'
 import sys, yaml, json, os, re, subprocess, copy, tempfile, shutil, stat
 ref = sys.argv[1]
@@ -6515,6 +6555,52 @@ TRADER_SETUP = ({"id": "practice-trading", "kind": "run", "enabled": True, "role
                 {"id": "practice-report", "kind": "report", "enabled": True, "role": "trader", "label": "practice report", "when": {"weekday": "Mon"}, "service": "trading",
                  "needs": ["trading.read"], "phase": "real"},
                 {"conversation": "trader", "channel": "web", "ref": "trader"})
+# the traders side by side, as they must render
+CHAT = "Call `trading_resume` or `trading_extend` only when the user asks for it in their message."
+NEW_CHAT = ("Call `trading_resume` only when the user asks for it in their message. The three new traders are extended together, "
+            "in the conversation with Trader (practice): when the user asks to extend a trial, send them there.")
+SIDE_TOOLS = ("mcp__core__trading_extend_new", "mcp__core__trading_trend_pause", "mcp__core__trading_trend_resume")
+SIDE_ROLES = (("trader-qwen", "Qwen", "qwen/qwen3.8-2.4t-a95b"), ("trader-gpt", "GPT", "openai/gpt-6.1-sol"))
+def side_description(by): return f"Practice trader with fake money, run by {by}. Once a day it decides whether to buy, sell or hold Bitcoin in a practice account, and explains its decisions to a beginner."
+def side_role(w, by, model):
+    r = trader_role()
+    return {**r, "id": w, "display": {"name": f"Trader {by} (practice)", "avatar": "worker"}, "instructions": f"harness-agent-{w}.md",
+            "brain": {"provider": "openrouter", "model": model, "fixed": True}, "description": side_description(by),
+            "ceiling": [t for t in r["ceiling"] if t != "mcp__core__trading_extend"]}
+def side_setup():
+    day = {"daily": True, "at": "08:00", "until": "22:00"}
+    def job(i, kind, role, label, account, needs, when=day, **kw):
+        return {"id": i, "kind": kind, "enabled": os.environ["SIDE_ON"] == "1", "role": role, "label": label, "when": when, "service": "trading", "account": account, "needs": needs, "phase": "real", **kw}
+    both, read_, mon = ["trading.read", "trading.practice"], ["trading.read"], {"weekday": "Mon"}
+    q = {"request": "harness-job-practice-trading.txt"}
+    return (job("practice-trading-qwen", "run", "trader-qwen", "Qwen practice run", "qwen", both, **q), job("practice-trading-gpt", "run", "trader-gpt", "GPT practice run", "gpt", both, **q),
+            job("practice-trend", "rule", "trader", "trend rule run", "trend", both),
+            job("practice-report-qwen", "report", "trader-qwen", "Qwen practice report", "qwen", read_, mon), job("practice-report-gpt", "report", "trader-gpt", "GPT practice report", "gpt", read_, mon),
+            job("practice-comparison", "report", "trader", "practice comparison", "comparison", read_, mon),
+            *({"conversation": w, "channel": "web", "ref": w} for w, _, _ in SIDE_ROLES))
+def without_side_by_side(now, then):
+    """The traders side by side: `now` (pods_env's copies) with each addition taken out, once, exactly as declared, and its setup 7
+    and roles spec 7 as version 6, when `then` renders no trader-qwen. Anything else of it stays, and is compared."""
+    a_, b_ = (((x.get(HC) or {}).get("data") or {}) for x in (now, then))
+    if '"id":"trader-qwen"' in b_.get("harness-workers.json", ""): return
+    def cut(d, k, text):
+        if k in d and d[k].count(text) == 1: d[k] = d[k].replace(text, "")
+    for k in ("harness-workers.json", "harness-setup.json"):
+        if a_.get(k, "").startswith('{"version":7,') and b_.get(k, "").startswith('{"version":6,'): a_[k] = '{"version":6,' + a_[k][len('{"version":7,'):]
+    for w, by, model in SIDE_ROLES: cut(a_, "harness-workers.json", "," + compact(side_role(w, by, model)))
+    cut(a_, "harness-workers.json", "".join("," + compact(t) for t in SIDE_TOOLS))
+    for x in side_setup(): cut(a_, "harness-setup.json", "," + compact(x))
+    c_, d_ = (((x.get(CC) or {}).get("data") or {}) for x in (now, then))
+    for w, _, _ in SIDE_ROLES:
+        k = f"harness-agent-{w}.md"
+        if k in c_ and k not in d_ and c_[k] == trader_agent().replace(CHAT, NEW_CHAT, 1): del c_[k]
+def switched_off(now, then):
+    """The commit that switches the six jobs on (SIDE_ON=1): each as `then` holds it, off; the rest of the setup is compared."""
+    a_, b_ = (((x.get(HC) or {}).get("data") or {}) for x in (now, then))
+    k = "harness-setup.json"
+    for x in side_setup()[:6]:
+        off = compact({**x, "enabled": False})
+        if x["enabled"] and off in b_.get(k, ""): a_[k] = a_[k].replace(compact(x), off, 1)
 def without_trader(now, then):
     """`now` (pods_env's copies) with each of the practice trader's additions taken out, once, exactly as declared, when `then`
     renders no trader. Anything else of it stays, and is compared."""
@@ -6541,9 +6627,18 @@ for what, more, stays in (("as rendered", "", False), ("bent", "A stray line.\n"
     c = copy.deepcopy(prod); c[CC]["data"]["harness-agent-trader.md"] += more
     without_trader(c, {})
     if ("harness-agent-trader.md" in c[CC]["data"]) != stays: bad.append(f"the practice trader's allowance: harness-agent-trader.md {what} is {'dropped' if stays else 'kept'}")
+for what, more, stays in (("as rendered", "", False), ("bent", "A stray line.\n", True)):
+    c = copy.deepcopy(prod); c[CC]["data"]["harness-agent-trader-qwen.md"] += more
+    without_side_by_side(c, {})
+    if ("harness-agent-trader-qwen.md" in c[CC]["data"]) != stays: bad.append(f"the traders side by side's allowance: harness-agent-trader-qwen.md {what} is {'dropped' if stays else 'kept'}")
+    c = copy.deepcopy(prod); c[HC]["data"]["harness-workers.json"] = c[HC]["data"]["harness-workers.json"].replace("qwen/qwen3.8-2.4t-a95b", "qwen/qwen3.8-2.4t-a95b" + ("x" if more else ""))
+    without_side_by_side(c, {})
+    if ('"id":"trader-qwen"' in c[HC]["data"]["harness-workers.json"]) != stays: bad.append(f"the traders side by side's allowance: the role of trader-qwen {what} is {'dropped' if stays else 'kept'}")
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
-    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), the login container's TZ, a setup 5's version, the API's budget, OpenRouter's budget and sealed key, the practice trader's additions and the checksums"
+    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), the login container's TZ, a setup 5's version, the API's budget, OpenRouter's budget and sealed key, the practice trader's additions, the traders side by side's and the checksums"
     sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
+    switched_off(sa, sb)
+    without_side_by_side(sa, sb)
     setup_at_5(sa, sb)
     without_login_tz(sa, sb)
     without_openrouter_budget(sa, sb)
@@ -6707,13 +6802,26 @@ PY
 #    prod, test-phase and staging (harness on) renders, and refuse the trader with an ask capability, a server or a path grant,
 #    a job asking it, a daily window ending before quietUntil, a daily run short of a capability and the service disabled;
 #  - the service off with either job on fails the render;
-#  - the rollback render (the role, the service, both jobs and the web place taken out, roleSpec.retired [trader]) holds no
-#    trader but the retired id, and the same checks accept it.
-python3 - "$tmp/prod.yaml" "$tmp/new.yaml" "$tmp/staging-on.yaml" <<'PY'
+#  - the rollback render (the three traders' roles, the service, every trading job and web place taken out, roleSpec.retired
+#    [trader, trader-qwen, trader-gpt]) holds no trader but the retired ids, and the same checks accept it.
+# The traders side by side (two more on paid brains, and a rule without a model), beside her and switched off:
+#  - trader-qwen and trader-gpt, right after her: openrouter, the model, fixed; otherwise her role. Their agent and mode files
+#    and rendered instructions are hers word for word but for the name and description lines and the one chat sentence on
+#    trading_extend (proved on bent copies: one other word, in the daily run's part too, fails); their ceiling is her old one
+#    without trading_extend, and hers gains the three tools of the new traders; the daily run's request is one file for all three;
+#  - six jobs after hers, in order, all switched off, on their own accounts; two web places; no RC line or resume role;
+#  - while <git-ref> renders setup 6: her instructions, request, role (but for the three tools) and jobs are <git-ref>'s;
+#  - a request naming a job that is not listed before it, or has none of its own, fails the render;
+#  - naila's built image accepts the render as it is and with all six jobs on (each account's worker, the two fixed brains),
+#    and refuses two daily jobs of one account among them;
+#  - the way back (the two roles retired, their jobs, the trend rule's, the comparison's and their places taken out) renders and
+#    passes the same checks, her two jobs going on.
+python3 - "$tmp/prod.yaml" "$tmp/new.yaml" "$tmp/staging-on.yaml" "$tmp/prod-ref.yaml" "$ref" <<'PY'
 import sys, yaml, json, os, re, subprocess, copy, tempfile, shutil
 def load(p): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(open(p)) if d}
 def loads(s): return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(s) if d}
-prod, test, staging_on = (load(p) for p in sys.argv[1:4])
+prod, test, staging_on, prod_ref = (load(p) for p in sys.argv[1:5])
+ref = sys.argv[5]
 H, HC, CC = ("Deployment", "assistant-harness"), ("ConfigMap", "assistant-harness"), ("ConfigMap", "assistant-claude")
 def ctr(r, n): return next((c for c in r[H]["spec"]["template"]["spec"]["containers"] if c["name"] == n), None)
 def envmap(r): return {e["name"]: e["value"] for e in ctr(r, "harness").get("env", []) if "value" in e}
@@ -6725,6 +6833,10 @@ VALUES = yaml.safe_load(open("helm/assistant/values.yaml"))
 PLACES = yaml.safe_load(open("helm/assistant/values.prod.yaml"))["harness"]["places"]
 ROLES, JOBS = VALUES["harness"]["roleSpec"]["roles"], VALUES["harness"]["schedules"]
 PRACTICE = ("practice-trading", "practice-report")
+SIDE = ("practice-trading-qwen", "practice-trading-gpt", "practice-trend", "practice-report-qwen", "practice-report-gpt", "practice-comparison")
+TRADERS = ("trader", "trader-qwen", "trader-gpt")
+MODEL = {"trader-qwen": ("Qwen", "qwen/qwen3.8-2.4t-a95b", "qwen"), "trader-gpt": ("GPT", "openai/gpt-6.1-sol", "gpt")}
+SIDE_ON = os.environ["SIDE_ON"] == "1"
 bad = []
 
 def read(f): return open(f"helm/assistant/files/{f}").read() if os.path.exists(f"helm/assistant/files/{f}") else ""
@@ -6783,10 +6895,10 @@ tag = "the trader is in no workers[], direct line or resume role, and has one pl
 for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
     s = setup(r)
     for p_, st in s["providerSettings"].items():
-        if "trader" in ((st or {}).get("resume") or {}).get("roles", []): bad.append(f"{tag}: the {label} {p_} resume roles name it")
-    if re.search(r"\btrader\b", r[CC]["data"].get("direct-lines", "")) or "agent-trader.md" in r[CC]["data"]: bad.append(f"{tag}: the {label} render gives it an RC line")
+        if set(TRADERS) & set(((st or {}).get("resume") or {}).get("roles", [])): bad.append(f"{tag}: the {label} {p_} resume roles name it")
+    if re.search(r"\btrader\b", r[CC]["data"].get("direct-lines", "")) or any(f"agent-{w}.md" in r[CC]["data"] for w in TRADERS): bad.append(f"{tag}: the {label} render gives it an RC line")
 for f in ("values.yaml", "values.prod.yaml", "values.staging.yaml"):
-    if any(x.get("name") == "trader" for x in (yaml.safe_load(open(f"helm/assistant/{f}")) or {}).get("workers") or []): bad.append(f"{tag}: {f} lists it in workers")
+    if any(x.get("name") in TRADERS for x in (yaml.safe_load(open(f"helm/assistant/{f}")) or {}).get("workers") or []): bad.append(f"{tag}: {f} lists it in workers")
 for label, r in (("prod", prod), ("test phase", test)):
     got = [p for p in setup(r)["places"] if p["conversation"] == "trader"]
     if got != [{"conversation": "trader", "channel": "web", "ref": "trader"}]: bad.append(f"{tag}: the {label} places of trader are {got!r}")
@@ -6813,6 +6925,7 @@ const { checkEconomy } = await import(`${dist}/economy-config.js`)
 const { ADAPTER_FEATURES } = await import(`${dist}/providers/features.js`)
 const { PROVIDERS } = await import(`${dist}/providers/roster.js`)
 const { checkSchedules, jobRequest } = await import(`${dist}/schedules.js`)
+const { accountOf } = await import(`${dist}/trading/roles.js`)
 const env = JSON.parse(envJson)
 try {
   const channels = parseChannelTable(env.HARNESS_CHANNELS, { secrets: Object.fromEntries(JSON.parse(env.HARNESS_CHANNELS).map((c) => [c.name, `s-${c.name}`])), test: false })
@@ -6830,8 +6943,10 @@ try {
   checkProfileServices(s.profile, enabled)
   checkSchedules(s.jobs, roster(), enabled, (w) => serversOf(specs, w, enabled.ids))
   const t = specs.workers.trader
-  console.log(JSON.stringify({ roles: specs.roles, retired: roster().retired, jobs: s.jobs.map((j) => j.id),
-    trader: t === undefined ? null : [t.lifecycle, t.quarantined, [...t.seed], [...t.paths], t.servers.length, t.brain.model] }))
+  const own = (w) => { const x = specs.workers[w]; return x === undefined ? null : [x.lifecycle, x.quarantined, [...x.seed], [...x.paths], x.servers.length, x.brain.provider, x.brain.model, x.brain.fixed] }
+  console.log(JSON.stringify({ roles: specs.roles, retired: roster().retired, jobs: s.jobs.map((j) => j.id), on: s.jobs.filter((j) => j.enabled).map((j) => j.id),
+    trader: t === undefined ? null : [t.lifecycle, t.quarantined, [...t.seed], [...t.paths], t.servers.length, t.brain.model],
+    side: [own('trader-qwen'), own('trader-gpt')], accounts: ['trader', 'trader-qwen', 'trader-gpt'].map((w) => specs.workers[w] === undefined ? null : accountOf(w) ?? null) }))
 } catch (e) { console.log(JSON.stringify({ refused: e.message })) }
 """
 def image(r):
@@ -6854,7 +6969,7 @@ if HAVE:
     for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
         o = image(r)
         if "refused" in o: bad.append(f"{tag}: the {label} render is refused: {o['refused']}"); continue
-        if o["trader"] != TRADER or o["retired"] != [] or o["roles"] != [x["id"] for x in ROLES] or o["jobs"][-2:] != list(PRACTICE): bad.append(f"{tag}: the {label} render reads as {o!r}")
+        if o["trader"] != TRADER or o["retired"] != [] or o["roles"] != [x["id"] for x in ROLES] or o["jobs"][-8:] != [*PRACTICE, *SIDE]: bad.append(f"{tag}: the {label} render reads as {o!r}")
     tag = "the built image refuses a trader that does not stand alone, a job asking it, a daily run that can't run and the service disabled"
     for what, args, says in (
             ("an ask capability in its seed", roles_with(seed=["trading.read", "trading.practice", "calc.use", "messaging.ask"]), "messaging.ask"),
@@ -6863,7 +6978,7 @@ if HAVE:
             ("a job asking it", jobs_with(lambda by: by["monday-spending"].update(enabled=True, asks="trader", needs=[])), "asks trader, which works alone"),
             ("a window ending before quietUntil", jobs_with(lambda by: by.get("practice-trading", {}).update(when={"daily": True, "at": "05:00", "until": "06:00"})), "quietUntil"),
             ("a role not seeded every capability of the service", [*roles_with(seed=["trading.read", "calc.use"]), *jobs_with(lambda by: by.get("practice-trading", {}).update(needs=["trading.read"]))], "trading.practice"),
-            ("the service disabled with the jobs off", ["--set", "harness.services.trading.enabled=false", *jobs_with(lambda by: [by.get(i, {}).update(enabled=False) for i in PRACTICE])], "trading")):
+            ("the service disabled with the jobs off", ["--set", "harness.services.trading.enabled=false", *jobs_with(lambda by: [by.get(i, {}).update(enabled=False) for i in (*PRACTICE, *SIDE)])], "trading")):
         p = render(*args)
         if p.returncode != 0: bad.append(f"{tag}: {what}: the render fails: {p.stderr.strip()[-300:]}"); continue
         o = image(loads(p.stdout))
@@ -6877,21 +6992,142 @@ for what, args, says in (("both jobs on", OFF, "harness.schedules.practice-tradi
     if p.returncode == 0 or says not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-300:]!r}, want a failed render saying {says!r}")
 
 tag = "the rollback render takes the practice trader out and keeps its id retired"
-p = render(*sj("harness.roleSpec.roles", [x for x in ROLES if x["id"] != "trader"]), *sj("harness.roleSpec.retired", ["trader"]), "--set-json", "harness.services.trading=null",
-           *sj("harness.schedules", [j for j in JOBS if j["id"] not in PRACTICE]), *sj("harness.places", [x for x in PLACES if x["conversation"] != "trader"]))
+p = render(*sj("harness.roleSpec.roles", [x for x in ROLES if x["id"] not in TRADERS]), *sj("harness.roleSpec.retired", list(TRADERS)), "--set-json", "harness.services.trading=null",
+           *sj("harness.schedules", [j for j in JOBS if j["id"] not in (*PRACTICE, *SIDE)]), *sj("harness.places", [x for x in PLACES if x["conversation"] not in TRADERS]))
 if p.returncode != 0: bad.append(f"{tag}: the render fails: {p.stderr.strip()[-300:]}")
 else:
     r = loads(p.stdout)
-    if spec(r)["retired"] != ["trader"] or any(x["id"] == "trader" for x in spec(r)["roles"]): bad.append(f"{tag}: the roles spec is {[x['id'] for x in spec(r)['roles']]}, retired {spec(r)['retired']}")
+    if spec(r)["retired"] != list(TRADERS) or any(x["id"] in TRADERS for x in spec(r)["roles"]): bad.append(f"{tag}: the roles spec is {[x['id'] for x in spec(r)['roles']]}, retired {spec(r)['retired']}")
     if "trading" in json.loads(envmap(r)["HARNESS_SERVICES"])["services"]: bad.append(f"{tag}: HARNESS_SERVICES still enables trading")
-    if any(x["conversation"] == "trader" for x in setup(r)["places"]) or any(j["role"] == "trader" for j in setup(r)["schedules"]["jobs"]): bad.append(f"{tag}: the setup still gives it a place or a job")
-    left = [k for cm in (CC, HC) for k in r[cm]["data"] if k in ("harness-agent-trader.md", "harness-job-practice-trading.txt")]
+    if any(x["conversation"] in TRADERS for x in setup(r)["places"]) or any(j["role"] in TRADERS for j in setup(r)["schedules"]["jobs"]): bad.append(f"{tag}: the setup still gives it a place or a job")
+    left = [k for cm in (CC, HC) for k in r[cm]["data"] if k in (*(f"harness-agent-{w}.md" for w in TRADERS), "harness-job-practice-trading.txt")]
     if left: bad.append(f"{tag}: it still renders {left}")
     if HAVE:
         o = image(r)
-        if "refused" in o or o["retired"] != ["trader"] or "trader" in o["roles"] or set(o["jobs"]) & set(PRACTICE): bad.append(f"{tag}: the built image reads it as {o!r}")
+        if "refused" in o or o["retired"] != list(TRADERS) or set(o["roles"]) & set(TRADERS) or set(o["jobs"]) & {*PRACTICE, *SIDE}: bad.append(f"{tag}: the built image reads it as {o!r}")
+# ---- the traders side by side
+HERS = ["mcp__core__trading_market", "mcp__core__trading_account", "mcp__core__trading_buy", "mcp__core__trading_close", "mcp__core__trading_raise_stop", "mcp__core__trading_hold",
+        "mcp__core__trading_pause", "mcp__core__trading_resume", "mcp__core__trading_extend", "mcp__core__decision_status", "mcp__core__propose_capability_change", "mcp__core__self_note_set",
+        "mcp__core__self_note_history", "mcp__core__self_note_undo", "mcp__core__standing_save", "mcp__core__standing_remove", "mcp__core__history_search", "mcp__core__calculate"]
+NEW_TOOLS = ["mcp__core__trading_extend_new", "mcp__core__trading_trend_pause", "mcp__core__trading_trend_resume"]
+THEIRS = [t for t in HERS if t != "mcp__core__trading_extend"]
+CHAT = "Call `trading_resume` or `trading_extend` only when the user asks for it in their message."
+NEW_CHAT = ("Call `trading_resume` only when the user asks for it in their message. The three new traders are extended together, "
+            "in the conversation with Trader (practice): when the user asks to extend a trial, send them there.")
+HER_LINE = "description: Practice trader with fake money. Once a day"
+def role_of(r, w): return next((x for x in spec(r)["roles"] if x["id"] == w), {})
+def agent(r, w): return r[CC]["data"].get(f"harness-agent-{w}.md", "")
+# hers word for word, but for the one chat sentence
+def as_hers(theirs, hers): return hers.count(CHAT) == 1 and theirs == hers.replace(CHAT, NEW_CHAT, 1)
+
+tag = "the trader's ceiling gains the three tools of the new traders, after trading_extend"
+if read("modes/harness/trader.tools.md") != ", ".join([*HERS[:9], *NEW_TOOLS, *HERS[9:]]) + "\n": bad.append(f"{tag}: files/modes/harness/trader.tools.md is {read('modes/harness/trader.tools.md')!r}")
+
+tag = "trader-qwen and trader-gpt are the trader's role on a fixed paid brain, right after her"
+for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
+    ids = [x["id"] for x in spec(r)["roles"]]
+    if ids[ids.index("trader"):][:3] != list(TRADERS): bad.append(f"{tag}: the {label} roles are {ids}")
+    for w, (by, model, _) in MODEL.items():
+        want = {**role_of(r, "trader"), "id": w, "display": {"name": f"Trader {by} (practice)", "avatar": "worker"}, "instructions": f"harness-agent-{w}.md",
+                "brain": {"provider": "openrouter", "model": model, "fixed": True}, "ceiling": THEIRS,
+                "description": f"Practice trader with fake money, run by {by}. Once a day it decides whether to buy, sell or hold Bitcoin in a practice account, and explains its decisions to a beginner."}
+        if role_of(r, w) != want: bad.append(f"{tag}: the {label} {w} is {role_of(r, w)!r}, want {want!r}")
+
+tag = "the new traders' instructions are the trader's word for word, but for the name lines and the one sentence on extending"
+hers_mode = read("modes/harness/trader.md")
+if hers_mode.count(CHAT) != 1 or CHAT not in hers_mode.split("\n## In a chat\n")[-1]: bad.append(f"{tag}: the trader's chat part does not hold the sentence once")
+for w, (by, _, _) in MODEL.items():
+    want = read("agents/trader.md").replace("name: trader\n", f"name: {w}\n", 1).replace(HER_LINE, f"description: Practice trader with fake money, run by {by}. Once a day", 1)
+    if want.count(f"name: {w}\n") != 1 or read(f"agents/{w}.md") != want: bad.append(f"{tag}: files/agents/{w}.md differs from trader.md in more than its name and description")
+    if not as_hers(read(f"modes/harness/{w}.md"), hers_mode): bad.append(f"{tag}: files/modes/harness/{w}.md differs from trader.md in more than that sentence")
+    if read(f"modes/harness/{w}.tools.md") != ", ".join(THEIRS) + "\n": bad.append(f"{tag}: files/modes/harness/{w}.tools.md is not the trader's old ceiling without trading_extend")
+    for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
+        if not as_hers(agent(r, w), agent(r, "trader")): bad.append(f"{tag}: the {label} harness-agent-{w}.md differs from the trader's in more than that sentence")
+    for t in sorted(set(re.findall(r"\b(trading_[a-z_]+)", agent(prod, w)))):
+        if f"mcp__core__{t}" not in THEIRS: bad.append(f"{tag}: {w}'s text names {t}, which is not in its ceiling")
+# proof on copies: one other word, in the daily run's part above all, is not the trader's text
+right = agent(prod, "trader").replace(CHAT, NEW_CHAT, 1)
+for what, a, b in (("the daily run's decision", "the day's one decision", "the day's two decisions"), ("the daily run's reads", "First call `trading_market`", "Call `trading_market`"),
+                   ("the loss limit", "a loss of 3% in a day", "a loss of 4% in a day"), ("a space more", "Holding is a good", "Holding is  a good"), ("the new sentence", "send them there", "send them away")):
+    if a not in right or as_hers(right.replace(a, b, 1), agent(prod, "trader")): bad.append(f"{tag}: the comparison passes a change in {what}")
+if not as_hers(right, agent(prod, "trader")): bad.append(f"{tag}: the comparison refuses the right text")
+
+tag = f"the six new jobs come after the trader's two, switched {'on' if SIDE_ON else 'off'}, on their accounts, with her request file"
+for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
+    jobs_ = setup(r)["schedules"]["jobs"]
+    got = [(j["id"], j["enabled"], j["kind"], j["role"], j.get("account"), j.get("request")) for j in jobs_[-8:]]
+    Q = "harness-job-practice-trading.txt"
+    want = [("practice-trading", True, "run", "trader", None, Q), ("practice-report", True, "report", "trader", None, None),
+            ("practice-trading-qwen", SIDE_ON, "run", "trader-qwen", "qwen", Q), ("practice-trading-gpt", SIDE_ON, "run", "trader-gpt", "gpt", Q),
+            ("practice-trend", SIDE_ON, "rule", "trader", "trend", None), ("practice-report-qwen", SIDE_ON, "report", "trader-qwen", "qwen", None),
+            ("practice-report-gpt", SIDE_ON, "report", "trader-gpt", "gpt", None), ("practice-comparison", SIDE_ON, "report", "trader", "comparison", None)]
+    if got != want: bad.append(f"{tag}: the {label} jobs end {got!r}")
+    when = {j["id"]: j["when"] for j in jobs_}
+    if any(j["when"] != when["practice-report" if j["kind"] == "report" else "practice-trading"] for j in jobs_ if j["id"] in SIDE): bad.append(f"{tag}: the {label} times are not the trader's")
+    if [k for k in r[HC]["data"] if k.startswith("harness-job-practice")] != [Q]: bad.append(f"{tag}: the {label} render has another practice request key than {Q}")
+    if label != "staging (harness on)":
+        places = [x for x in setup(r)["places"] if x["conversation"] in TRADERS]
+        if places != [{"conversation": w, "channel": "web", "ref": w} for w in TRADERS]: bad.append(f"{tag}: the {label} web places are {places!r}")
+if [j.get("uses") for j in JOBS if j["id"] in SIDE] != [["trading"]] * 6: bad.append(f"{tag}: a new job does not say it uses trading")
+
+tag = f"the trader stays as {ref} renders her, but for the three tools"
+was = (prod_ref.get(HC) or {}).get("data", {}).get("harness-setup.json", "")
+if not was.startswith('{"version":6,'): print(f"NOTICE: the {ref} render's setup is not version 6: the trader was not compared with it")
+else:
+    for f in ("agents/trader.md", "modes/harness/trader.md", "schedules/practice-trading.txt"):
+        if subprocess.run(["git", "diff", "--quiet", ref, "--", f"helm/assistant/files/{f}"]).returncode != 0: bad.append(f"{tag}: files/{f} differs")
+    if agent(prod, "trader") != agent(prod_ref, "trader") or not agent(prod, "trader"): bad.append(f"{tag}: harness-agent-trader.md differs")
+    K = "harness-job-practice-trading.txt"
+    if prod[HC]["data"].get(K) != prod_ref[HC]["data"].get(K) or not prod[HC]["data"].get(K): bad.append(f"{tag}: {K} differs")
+    old = role_of(prod_ref, "trader")
+    if role_of(prod, "trader") != {**old, "ceiling": [*old["ceiling"][:9], *NEW_TOOLS, *old["ceiling"][9:]]}: bad.append(f"{tag}: her role is {role_of(prod, 'trader')!r}")
+    hers_ = lambda r: [j for j in setup(r)["schedules"]["jobs"] if j["id"] in PRACTICE]
+    if hers_(prod) != hers_(prod_ref) or len(hers_(prod)) != 2: bad.append(f"{tag}: her jobs differ")
+
+tag = "a request may name an earlier job's own file, and no other"
+def request_of(i, name): return jobs_with(lambda by: by.get(i, {}).update(request=name))
+for what, args, says in (
+        ("a later job's file", request_of("monthly-review", "harness-job-practice-trading.txt"), "harness.schedules.monthly-review.request must be harness-job-monthly-review.txt"),
+        ("a job without a request", request_of("practice-trading-qwen", "harness-job-practice-report.txt"), "harness.schedules.practice-trading-qwen.request must be harness-job-practice-trading-qwen.txt"),
+        ("a job not listed", request_of("practice-trading-qwen", "harness-job-nothing.txt"), "harness.schedules.practice-trading-qwen.request must be harness-job-practice-trading-qwen.txt"),
+        ("the trader's job taken out", sj("harness.schedules", [j for j in JOBS if j["id"] != "practice-trading"]), "harness.schedules.practice-trading-qwen.request must be harness-job-practice-trading-qwen.txt")):
+    p = render(*args)
+    if p.returncode == 0 or says not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-300:]!r}, want a failed render saying {says!r}")
+
+ON = jobs_with(lambda by: [by.get(i, {}).update(enabled=True) for i in SIDE])
+if HAVE:
+    tag = "the built image's start checks accept the new traders, their jobs off and on"
+    p = render(*ON)
+    if p.returncode != 0: bad.append(f"{tag}: the render with all six on fails: {p.stderr.strip()[-300:]}")
+    else:
+        as_is = list(SIDE) if SIDE_ON else []
+        for label, r, on in (("as it is", prod, as_is), ("test phase", test, as_is), ("all six jobs on", loads(p.stdout), list(SIDE))):
+            o = image(r)
+            if "refused" in o: bad.append(f"{tag}: {label}: refused: {o['refused']}"); continue
+            want = [["permanent", False, ["trading.read", "trading.practice", "calc.use"], [], 0, "openrouter", m, True] for _, m, _ in MODEL.values()]
+            if o["side"] != want: bad.append(f"{tag}: {label}: the new roles read as {o['side']!r}")
+            if o["accounts"] != ["main", "qwen", "gpt"]: bad.append(f"{tag}: {label}: the three workers' accounts are {o['accounts']!r}")
+            if [i for i in o["on"] if i.startswith("practice-")] != [*PRACTICE, *on]: bad.append(f"{tag}: {label}: the practice jobs on are {o['on']!r}")
+    p = render(*jobs_with(lambda by: ([by.get(i, {}).update(enabled=True) for i in SIDE], by.get("practice-trading-gpt", {}).update(account="qwen"))))
+    o = image(loads(p.stdout)) if p.returncode == 0 else {}
+    if "account qwen of trading already has the daily job practice-trading-qwen" not in o.get("refused", ""): bad.append(f"{tag}: two daily jobs of one account are not refused: {o!r}")
+
+tag = "the way back: the two roles retired, their jobs, the rule's, the comparison's and their places taken out"
+p = render(*sj("harness.roleSpec.roles", [x for x in ROLES if x["id"] not in MODEL]), *sj("harness.roleSpec.retired", list(MODEL)),
+           *sj("harness.schedules", [j for j in JOBS if j["id"] not in SIDE]), *sj("harness.places", [x for x in PLACES if x["conversation"] not in MODEL]))
+if p.returncode != 0: bad.append(f"{tag}: the render fails: {p.stderr.strip()[-300:]}")
+else:
+    r = loads(p.stdout)
+    if spec(r)["retired"] != list(MODEL) or set(MODEL) & {x["id"] for x in spec(r)["roles"]}: bad.append(f"{tag}: the roles spec is {[x['id'] for x in spec(r)['roles']]}, retired {spec(r)['retired']}")
+    left = [k for k in r[CC]["data"] if k in {f"harness-agent-{w}.md" for w in MODEL}]
+    if left: bad.append(f"{tag}: it still renders {left}")
+    if role_of(r, "trader") != role_of(prod, "trader"): bad.append(f"{tag}: it changes the trader's role")
+    if HAVE:
+        o = image(r)
+        if "refused" in o or o["retired"] != list(MODEL) or [i for i in o["jobs"] if i.startswith("practice-")] != list(PRACTICE) or o["accounts"] != ["main", None, None]: bad.append(f"{tag}: the built image reads it as {o!r}")
 if bad:
     print("FAIL:\n  " + "\n  ".join(bad)); sys.exit(1)
+print("traders side by side: two roles the trader's word for word on fixed paid brains, six jobs " + ("on" if SIDE_ON else "off") + ", her texts unchanged" + (", naila's start checks accept them off and on" if HAVE else "") + "; the way back renders")
 print("practice trader: its texts, ceiling and web place, naila's one line" + (", naila's start checks accept it and refuse it bent" if HAVE else "")
       + "; the service off with a job on fails the render; the rollback render drops it and retires its id")
 PY

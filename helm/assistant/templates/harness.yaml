@@ -293,8 +293,8 @@
        and report job; schedules-file.ts):
        {"version":7,"profile":{"timeZone":<tz>,…},"schedules":{"jobs":[…]},"places":[…],"budgets":{…},"providerSettings":{…},"files":{…},"memory":{…}},
        the profile's time zone the top-level tz (one source with TZ), the jobs in values order, each without its chart-only
-       `uses`, and a job's request text (files/schedules/<id>.txt) the key harness-job-<id>.txt beside it; a job may name an earlier
-       job's own key instead, to share its text (the budgets and the
+       `uses`, and a job's request text (files/schedules/<id>.txt) the key harness-job-<id>.txt beside it; a job may name instead the
+       own key of an earlier job of its kind and service, to share its text (the budgets and the
        provider settings are rendered and checked after the roles spec, below). The chart checks only what it uses itself or
        alone knows: the vault folders' shape (testFolder is the test phase's mount and VAULT_EXCLUDE), a job's id, enabled and
        request file, and the services an enabled job uses; the core refuses everything else at start (render-modes runs its
@@ -317,6 +317,7 @@
 {{- $jobs := list }}
 {{- $jobIds := list }}
 {{- $requests := dict }}
+{{- $owners := dict }}   {{- /* each job's own request key: its kind and service */}}
 {{- range $i, $j := $h.schedules | default list }}
 {{- if not (and (kindIs "map" $j) $j.id) }}{{ fail (printf "harness.schedules[%d] has no id" $i) }}{{ end }}
 {{- $id := toString $j.id }}
@@ -331,12 +332,13 @@
 {{- $name := printf "harness-job-%s.txt" $id }}
 {{- $file := printf "files/schedules/%s.txt" $id }}
 {{- if ne (toString $j.request) $name }}
-{{- /* one text for several jobs: an earlier job's own key ($requests holds those alone), rendered once */}}
-{{- if not (hasKey $requests (toString $j.request)) }}{{ fail (printf "%s.request must be %s (its text is %s) or an earlier job's own, got %s" $at $name $file (toJson $j.request)) }}{{ end }}
+{{- /* one text for several jobs of one kind and service: an earlier job's own key ($owners holds those alone), rendered once */}}
+{{- if not (and $j.service (eq (index $owners (toString $j.request) | default "") (toJson (list $j.kind $j.service)))) }}{{ fail (printf "%s.request must be %s (its text is %s) or the own request of an earlier job of its kind and service, got %s" $at $name $file (toJson $j.request)) }}{{ end }}
 {{- else }}
 {{- $text := $.Files.Get $file }}
 {{- if not $text }}{{ fail (printf "%s.request %s is missing" $at $file) }}{{ end }}
 {{- $_ := set $requests $name $text }}
+{{- $_ := set $owners $name (toJson (list $j.kind $j.service)) }}
 {{- $_ := set $x "request" $name }}
 {{- end }}
 {{- end }}

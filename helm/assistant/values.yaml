@@ -150,8 +150,8 @@ harness:
   # The jobs the core starts on its own (pure-core phase 4; naila packages/harness/src/schedules-file.ts), rendered into
   # harness-setup.json in this order. Ids are permanent: a job's sent marks are keyed by its id, so a renamed job runs its
   # current period again. `enabled` is required (true or false). A job with a `request` (run and ask jobs) has its text in
-  # files/schedules/<id>.txt, rendered beside the setup file as harness-job-<id>.txt, the name `request` must hold (or an
-  # earlier job's such name, to share its text). `uses` is
+  # files/schedules/<id>.txt, rendered beside the setup file as harness-job-<id>.txt, the name `request` must hold (or that of an
+  # earlier job of its kind and service, to share its text). `uses` is
   # chart-only (dropped from the render): the services an enabled job needs; the render fails when harness.services leaves
   # one disabled. Everything else (kinds, roles, needs, windows, outputs) the core checks at start.
   schedules:
@@ -196,7 +196,7 @@ harness:
     - { id: practice-trading, kind: run, enabled: true, role: trader, label: practice run, when: { daily: true, at: "08:00", until: "22:00" }, service: trading, request: harness-job-practice-trading.txt, needs: [trading.read, trading.practice], phase: real, uses: [trading] }
     - { id: practice-report, kind: report, enabled: true, role: trader, label: practice report, when: { weekday: Mon }, service: trading, needs: [trading.read], phase: real, uses: [trading] }
     # The traders side by side (fake money): two more traders, a rule that follows the trend without a model, their reports and the
-    # weekly comparison, each on an account of its own. All six are switched on together, later, by a commit of their own.
+    # weekly comparison, each on an account of its own. All six are switched on together, by a commit of their own.
     - { id: practice-trading-qwen, kind: run, enabled: false, role: trader-qwen, label: Qwen practice run, when: { daily: true, at: "08:00", until: "22:00" }, service: trading, account: qwen, request: harness-job-practice-trading.txt, needs: [trading.read, trading.practice], phase: real, uses: [trading] }
     - { id: practice-trading-gpt, kind: run, enabled: false, role: trader-gpt, label: GPT practice run, when: { daily: true, at: "08:00", until: "22:00" }, service: trading, account: gpt, request: harness-job-practice-trading.txt, needs: [trading.read, trading.practice], phase: real, uses: [trading] }
     - { id: practice-trend, kind: rule, enabled: false, role: trader, label: trend rule run, when: { daily: true, at: "08:00", until: "22:00" }, service: trading, account: trend, needs: [trading.read, trading.practice], phase: real, uses: [trading] }
@@ -327,7 +327,8 @@ harness:
   # permanent or temporary, a misplaced or non-boolean hireable, a temporary lead, and a temporary role in workers[] or in
   # harness.places. Spec 6 (workers by plan): the core adds approved runtime roles and texts to these at each start (its
   # database's, never this file's), `private` and `oneJob` are role keys none of these sets, and restart and texts below are
-  # the planned restart's settings and the texts' limit.
+  # the planned restart's settings and the texts' limit. Spec 7 adds `brain.fixed: true`: only this chart sets such a brain
+  # (no page or decision choice changes it), it has no backup, and it needs an explicit model and no Claude login.
   roleSpec:
     roles:
       - id: naila
@@ -382,7 +383,9 @@ harness:
         ceiling: tools
         servers: []
       # Two more practice traders, on paid brains only this chart sets (fixed). Their instructions are the trader's word for word
-      # but for the name lines and the sentence on extending. Their jobs are off above, switched on together by a commit of their own.
+      # but for the name lines and the sentence on extending. Their jobs, above, are switched on together, by a commit of their own.
+      # Back to an image from before these two: both ids go in `retired` below too (the core writes their capability rows at its
+      # first start, and an older core refuses stray rows).
       - id: trader-qwen
         lifecycle: permanent
         display: { name: "Trader Qwen (practice)", avatar: worker }

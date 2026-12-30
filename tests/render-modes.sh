@@ -2143,7 +2143,7 @@ for ph in ("test", "real"):
     except ValueError as e: bad.append(f"{tag}: harness-workers.json is not JSON: {e}"); continue
     specs[ph] = spec
     # pure core Task 9, phase 2 Task 11, phase 5 Task 9, plan 7b Task 8, workers by plan Task 18: harness-workers.json is the
-    # roles spec v6 (5 until workers by plan Task 18, which added restart and texts: checked in the block below this file's last): the eight roles in order,
+    # roles spec v7 (6 until the traders side by side, 5 until workers by plan Task 18, which added restart and texts: checked in the block below this file's last): the eight roles in order,
     # naila alone the lead and first, nothing retired, each role's display and seed the literals above, paths
     # [finance-documents] on the two finance roles and on no other, lifecycle on every role (hireable on the researcher alone),
     # and no role key beyond the spec's (quarantine is derived, never a key)
@@ -4044,7 +4044,7 @@ if not died(p, OLD, f"cannot load {d}/h/setup.js: ", "Cannot find module"): bad.
 p, d = stub_pairing("throw new Error('setup boom')\n")
 if not died(p, OLD, f"cannot load {d}/h/setup.js: setup boom"): bad.append(f"{tag}: a setup.js that throws: exit {p.returncode} {p.stderr.strip()!r}")
 for what, v in (("SETUP_SPEC_VERSION 6 (the practice trader: one account)", "6"), ("SETUP_SPEC_VERSION 5 (plan 7b: no daily runs or reports)", "5"), ("SETUP_SPEC_VERSION 4 (file actions: no memory)", "4"), ("SETUP_SPEC_VERSION 3 (plan 7a: no files settings or memory)", "3"), ("SETUP_SPEC_VERSION 2 (pure-core phase 6: no budgets or provider settings)", "2"),
-                ("SETUP_SPEC_VERSION 1 (phase 4: no places)", "1"), ("SETUP_SPEC_VERSION 0", "0"), ('SETUP_SPEC_VERSION "6"', '"6"'), ("no SETUP_SPEC_VERSION", None)):
+                ("SETUP_SPEC_VERSION 1 (phase 4: no places)", "1"), ("SETUP_SPEC_VERSION 0", "0"), ('SETUP_SPEC_VERSION "7"', '"7"'), ("no SETUP_SPEC_VERSION", None)):
     js = SETUP_OK.replace("export const SETUP_SPEC_VERSION = 7\n", "" if v is None else f"export const SETUP_SPEC_VERSION = {v}\n")
     if not died(p := stub_pairing(js)[0], OLD) or "newer than" in p.stderr: bad.append(f"{tag}: an image with {what}: exit {p.returncode} {p.stderr.strip()!r}, want 2 saying {OLD!r}")
 # plan 7a Task 17 (worded both ways): an image newer than the chart says so, and names the chart as the older side
@@ -6811,7 +6811,8 @@ PY
 #    without trading_extend, and hers gains the three tools of the new traders; the daily run's request is one file for all three;
 #  - six jobs after hers, in order, all switched off, on their own accounts; two web places; no RC line or resume role;
 #  - while <git-ref> renders setup 6: her instructions, request, role (but for the three tools) and jobs are <git-ref>'s;
-#  - a request naming a job that is not listed before it, or has none of its own, fails the render;
+#  - a job may share the request file of an earlier job of its kind and service; one that is not listed before it, has none of
+#    its own, is of another kind or service, or of none, fails the render;
 #  - naila's built image accepts the render as it is and with all six jobs on (each account's worker, the two fixed brains),
 #    and refuses two daily jobs of one account among them;
 #  - the way back (the two roles retired, their jobs, the trend rule's, the comparison's and their places taken out) renders and
@@ -7084,13 +7085,18 @@ else:
     hers_ = lambda r: [j for j in setup(r)["schedules"]["jobs"] if j["id"] in PRACTICE]
     if hers_(prod) != hers_(prod_ref) or len(hers_(prod)) != 2: bad.append(f"{tag}: her jobs differ")
 
-tag = "a request may name an earlier job's own file, and no other"
+tag = "a request may name the own file of an earlier job of its kind and service, and no other"
 def request_of(i, name): return jobs_with(lambda by: by.get(i, {}).update(request=name))
 for what, args, says in (
         ("a later job's file", request_of("monthly-review", "harness-job-practice-trading.txt"), "harness.schedules.monthly-review.request must be harness-job-monthly-review.txt"),
         ("a job without a request", request_of("practice-trading-qwen", "harness-job-practice-report.txt"), "harness.schedules.practice-trading-qwen.request must be harness-job-practice-trading-qwen.txt"),
         ("a job not listed", request_of("practice-trading-qwen", "harness-job-nothing.txt"), "harness.schedules.practice-trading-qwen.request must be harness-job-practice-trading-qwen.txt"),
-        ("the trader's job taken out", sj("harness.schedules", [j for j in JOBS if j["id"] != "practice-trading"]), "harness.schedules.practice-trading-qwen.request must be harness-job-practice-trading-qwen.txt")):
+        ("the trader's job taken out", sj("harness.schedules", [j for j in JOBS if j["id"] != "practice-trading"]), "harness.schedules.practice-trading-qwen.request must be harness-job-practice-trading-qwen.txt"),
+        ("an earlier job of another kind, with no service", request_of("monday-spending", "harness-job-monthly-review.txt"), "harness.schedules.monday-spending.request must be harness-job-monday-spending.txt"),
+        ("an earlier job of another kind, of the same service", request_of("practice-report-qwen", "harness-job-practice-trading.txt"), "harness.schedules.practice-report-qwen.request must be harness-job-practice-report-qwen.txt"),
+        ("an earlier job of another service", jobs_with(lambda by: by["practice-trading-qwen"].update(service="vault")), "harness.schedules.practice-trading-qwen.request must be harness-job-practice-trading-qwen.txt"),
+        ("an earlier job of its kind, neither with a service", sj("harness.schedules", [*JOBS, {**next(j for j in JOBS if j["id"] == "monday-spending"), "id": "friday-spending", "request": "harness-job-monday-spending.txt"}]),
+         "harness.schedules.friday-spending.request must be harness-job-friday-spending.txt")):
     p = render(*args)
     if p.returncode == 0 or says not in p.stderr: bad.append(f"{tag}: {what}: exit {p.returncode} {p.stderr.strip()[-300:]!r}, want a failed render saying {says!r}")
 

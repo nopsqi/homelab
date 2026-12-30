@@ -384,8 +384,9 @@ harness:
         servers: []
       # Two more practice traders, on paid brains only this chart sets (fixed). Their instructions are the trader's word for word
       # but for the name lines and the sentence on extending. Their jobs, above, are switched on together, by a commit of their own.
-      # Back to an image from before these two: both ids go in `retired` below too (the core writes their capability rows at its
-      # first start, and an older core refuses stray rows).
+      # The way back: both ids go in `retired` below, for an image from before these two as well (the core writes their capability
+      # rows at its first start, and an older core refuses stray rows). A chart without these roles has none of their six jobs
+      # above and none of their two harness.places rows (values.prod.yaml) either.
       - id: trader-qwen
         lifecycle: permanent
         display: { name: "Trader Qwen (practice)", avatar: worker }

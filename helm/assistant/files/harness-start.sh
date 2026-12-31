@@ -31,21 +31,21 @@ case "${HARNESS_PHASE:-}" in test|real) ;; *) die "HARNESS_PHASE must be test or
 BRAIN_FILE=/naila/packages/harness/dist/providers/brain-file.js
 [ -f "$BRAIN_FILE" ] || die "brain-file.js is missing: the image predates the brain pool: deploy the image that ships with this chart, or roll both back (revert the promote merge)"
 [ -f /config/harness-workers.json ] || die "/config/harness-workers.json is missing: this chart predates the worker spec"
-# The roles config (harness-workers.json version 6, workers by plan: the planned restart's settings, restart, and the texts'
+# The roles config (harness-workers.json version 7: a role's brain only the chart sets; 6 was workers by plan: the planned restart's settings, restart, and the texts'
 # limit, texts, beside plan 7b's summary trigger; since pure-core phase 5 every role permanent or temporary, a temporary one
 # hired by the lead for one job and released, `hireable` on a temporary role) and the image that reads it come together. An
-# image without workers-spec.js, or whose ROLES_SPEC_VERSION is below 6 or no number, predates the chart (the import error
-# printed first): it would refuse the spec at start, or misread it. One whose ROLES_SPEC_VERSION is above 6 is newer than the
+# image without workers-spec.js, or whose ROLES_SPEC_VERSION is below 7 or no number, predates the chart (the import error
+# printed first): it would refuse the spec at start, or misread it. One whose ROLES_SPEC_VERSION is above 7 is newer than the
 # chart, and says so (the image refuses an older chart's spec in turn, naming the chart). Each fails the start. The roles'
 # instructions files are the spec's to name: prepare.js refuses one that is missing.
 SPEC_JS=/naila/packages/harness/dist/workers-spec.js
 node -e '
 const fail = (m) => { console.error(`harness-start: ${m}`); process.exit(2) }
-const old = "this naila image predates workers by plan (roles spec 6): deploy the image that ships with this chart, or roll both back (revert the promote merge)"
+const old = "this naila image predates the traders side by side (roles spec 7): deploy the image that ships with this chart, or roll both back (revert the promote merge)"
 import(process.argv[1]).then((m) => {
-if (m.ROLES_SPEC_VERSION === 6) return
+if (m.ROLES_SPEC_VERSION === 7) return
 const v = m.ROLES_SPEC_VERSION
-if (Number.isInteger(v) && v > 6) fail(`this naila image is newer than this chart (roles spec ${v}): deploy the chart that ships with it`)
+if (Number.isInteger(v) && v > 7) fail(`this naila image is newer than this chart (roles spec ${v}): deploy the chart that ships with it`)
 fail(old)
 }, (e) => fail(`cannot load ${process.argv[1]}: ${e?.message ?? e}: ${old}`))' "$SPEC_JS"
 # PAIRING: the image's services
@@ -83,25 +83,26 @@ for (const [id, s] of Object.entries(cfg.services)) {
 })().catch((e) => fail(`${e?.message ?? e}: ${differ}`))' "$SERVICES_JS"
 # PAIRING: the image's setup
 # Pure-core phase 4 (schedules and profile), phase 6 (places), plan 7a (budgets and provider settings), file actions (the
-# files settings), plan 7b (the memory's limits and the memory view) and the practice trader (a run job's daily form and the
-# report job, in the schedules): the owner's profile, the schedules, the Git base of channel places, the budgets, the
-# provider settings, the files settings and the memory (/config/harness-setup.json, the chart's: setup spec 6) and the image
-# that reads them (dist/setup.js) come together. An image without setup.js, or whose SETUP_SPEC_VERSION is below 6 or no
-# number, predates the chart (the import error printed first). A plan 7b image reads no daily run and no report job. A file
-# actions image would also refuse the memory, or run without its limits and without protecting Memory.md. A plan 7a image
-# would also refuse the files settings. One whose SETUP_SPEC_VERSION is above 6 is newer than the chart, and says so (the
-# image refuses an older chart's setup in turn, naming the chart). A setup file the image's parseSetup refuses (the jobs'
-# requests read beside it) means the two were not shipped together. Each fails the start. The profile's paths then place
-# what this script makes and checks, one per line: the test folder (VAULT_EXCLUDE, the test phase's rules), the finance
-# folder, the workspace root (vault-mcp's layout: the write guard's root) and the vault server's VAULT_PATHS (empty for
-# production's paths: vaultPathsEnv gives none).
+# files settings), plan 7b (the memory's limits and the memory view), the practice trader (a run job's daily form and the
+# report job, in the schedules) and the traders side by side (a job's practice account and the rule job): the owner's profile,
+# the schedules, the Git base of channel places, the budgets, the provider settings, the files settings and the memory
+# (/config/harness-setup.json, the chart's: setup spec 7) and the image that reads them (dist/setup.js) come together. An
+# image without setup.js, or whose SETUP_SPEC_VERSION is below 7 or no number, predates the chart (the import error printed
+# first). A practice trader image reads no account and no rule job. A plan 7b image reads no daily run and no report job. A
+# file actions image would also refuse the memory, or run without its limits and without protecting Memory.md. A plan 7a
+# image would also refuse the files settings. One whose SETUP_SPEC_VERSION is above 7 is newer than the chart, and says so
+# (the image refuses an older chart's setup in turn, naming the chart). A setup file the image's parseSetup refuses (the
+# jobs' requests read beside it) means the two were not shipped together. Each fails the start. The profile's paths then
+# place what this script makes and checks, one per line: the test folder (VAULT_EXCLUDE, the test phase's rules), the
+# finance folder, the workspace root (vault-mcp's layout: the write guard's root) and the vault server's VAULT_PATHS (empty
+# for production's paths: vaultPathsEnv gives none).
 SETUP_JS=/naila/packages/harness/dist/setup.js
 LAYOUT_JS=/naila/packages/vault-mcp/dist/layout.js
 setup=$(node -e '
 const fs = require("fs"), path = require("path"), [file, layoutFile, setupFile] = process.argv.slice(1)
 const fail = (m) => { console.error(`harness-start: ${m}`); process.exit(2) }
-const old = "this naila image predates the practice trader (daily runs and reports): deploy the image that ships with this chart, or roll both back (revert the promote merge)"
-const SPEC = 6
+const old = "this naila image predates the traders side by side: deploy the image that ships with this chart, or roll both back (revert the promote merge)"
+const SPEC = 7
 ;(async () => {
 let img, layout
 try { img = await import(file) } catch (e) { fail(`cannot load ${file}: ${e?.message ?? e}: ${old}`) }

@@ -129,7 +129,7 @@ harness:
     trading: { enabled: true, writeCredentials: [] }
   # The owner's profile (pure-core phase 4; naila packages/harness/src/setup.ts): templates/harness.yaml renders it, with the
   # schedules, the budgets, the provider settings, the files settings and the memory below and the places above, as
-  # harness-setup.json (setup spec 6: {"version":6,"profile":…,"schedules":{"jobs":[…]},"places":[…],"budgets":{…},
+  # harness-setup.json (setup spec 7: {"version":7,"profile":…,"schedules":{"jobs":[…]},"places":[…],"budgets":{…},
   # "providerSettings":{…},"files":{…},"memory":{…}}) in ConfigMap assistant-harness;
   # the core refuses a setup it can't parse. timeZone is the top-level tz (one source: TZ is rendered from it too). paths: the
   # vault folders (the core's own `system` folder with its views, trash and workspaces; the finance notes; the inbox and daily
@@ -150,7 +150,8 @@ harness:
   # The jobs the core starts on its own (pure-core phase 4; naila packages/harness/src/schedules-file.ts), rendered into
   # harness-setup.json in this order. Ids are permanent: a job's sent marks are keyed by its id, so a renamed job runs its
   # current period again. `enabled` is required (true or false). A job with a `request` (run and ask jobs) has its text in
-  # files/schedules/<id>.txt, rendered beside the setup file as harness-job-<id>.txt, the name `request` must hold. `uses` is
+  # files/schedules/<id>.txt, rendered beside the setup file as harness-job-<id>.txt, the name `request` must hold (or that of an
+  # earlier job of its kind and service, to share its text). `uses` is
   # chart-only (dropped from the render): the services an enabled job needs; the render fails when harness.services leaves
   # one disabled. Everything else (kinds, roles, needs, windows, outputs) the core checks at start.
   schedules:
@@ -194,6 +195,14 @@ harness:
     # of the practice account, which the core posts without a model's run.
     - { id: practice-trading, kind: run, enabled: true, role: trader, label: practice run, when: { daily: true, at: "08:00", until: "22:00" }, service: trading, request: harness-job-practice-trading.txt, needs: [trading.read, trading.practice], phase: real, uses: [trading] }
     - { id: practice-report, kind: report, enabled: true, role: trader, label: practice report, when: { weekday: Mon }, service: trading, needs: [trading.read], phase: real, uses: [trading] }
+    # The traders side by side (fake money): two more traders, a rule that follows the trend without a model, their reports and the
+    # weekly comparison, each on an account of its own. All six are switched on together, by a commit of their own.
+    - { id: practice-trading-qwen, kind: run, enabled: false, role: trader-qwen, label: Qwen practice run, when: { daily: true, at: "08:00", until: "22:00" }, service: trading, account: qwen, request: harness-job-practice-trading.txt, needs: [trading.read, trading.practice], phase: real, uses: [trading] }
+    - { id: practice-trading-gpt, kind: run, enabled: false, role: trader-gpt, label: GPT practice run, when: { daily: true, at: "08:00", until: "22:00" }, service: trading, account: gpt, request: harness-job-practice-trading.txt, needs: [trading.read, trading.practice], phase: real, uses: [trading] }
+    - { id: practice-trend, kind: rule, enabled: false, role: trader, label: trend rule run, when: { daily: true, at: "08:00", until: "22:00" }, service: trading, account: trend, needs: [trading.read, trading.practice], phase: real, uses: [trading] }
+    - { id: practice-report-qwen, kind: report, enabled: false, role: trader-qwen, label: Qwen practice report, when: { weekday: Mon }, service: trading, account: qwen, needs: [trading.read], phase: real, uses: [trading] }
+    - { id: practice-report-gpt, kind: report, enabled: false, role: trader-gpt, label: GPT practice report, when: { weekday: Mon }, service: trading, account: gpt, needs: [trading.read], phase: real, uses: [trading] }
+    - { id: practice-comparison, kind: report, enabled: false, role: trader, label: practice comparison, when: { weekday: Mon }, service: trading, account: comparison, needs: [trading.read], phase: real, uses: [trading] }
   # The token economy's numbers (plan 7a, setup spec 3; naila packages/harness/src/economy-config.ts), rendered into
   # harness-setup.json as they stand here; the core logs them at start (economy: …) and Usage.md shows them, and a raise is
   # recorded by its Git merge. Every number is dollars (USD) and cents.
@@ -290,7 +299,7 @@ harness:
       keepDays: 7           # ceiling 7: how long an unfetched file is kept
     types:
       remove: []            # allowlisted types turned off (rules.json types), e.g. [heic, heif]
-  # The roles config (naila packages/harness/src/workers-spec.ts, ROLES_SPEC_VERSION 6): templates/harness.yaml renders it as
+  # The roles config (naila packages/harness/src/workers-spec.ts, ROLES_SPEC_VERSION 7): templates/harness.yaml renders it as
   # harness-workers.json beside each role's instructions (/config), the core installs its roles from it at start (in this
   # order, the lead first), and the claude-code adapter's prepare.js writes the agent files from it. `roles` is an ordered
   # list: each role's `id` (immutable once rows are written under it), `lead: true` on exactly one (listed first), `lifecycle`
@@ -305,7 +314,7 @@ harness:
   # `servers` and `paths` (spec 3: its path grants, e.g. finance-documents, the vault's Finance/ folder through files.read;
   # absent is none). A role that holds the web (web.search or web.open in its seed, WebSearch or WebFetch in its ceiling) is
   # quarantined, which the core derives (never a key here): it holds the web and nothing else. The roles are naila,
-  # finance-bookkeeper, finance-advisor, ops-oncall, trader and researcher, in that order, naila the lead; a role with a server named
+  # finance-bookkeeper, finance-advisor, ops-oncall, trader, trader-qwen, trader-gpt and researcher, in that order, naila the lead; a role with a server named
   # finance is told in the test phase that its budget is a test copy. `retired`: ids removed from roles (their rows kept,
   # never run). One source per value: a role's model is its workers[].model (naila has none there: hers is here), its description its
   # files/agents/<id>.md frontmatter's, and its ceiling (the tools its runs may ever have) files/modes/harness/<id>.<ceiling>.md,
@@ -318,7 +327,8 @@ harness:
   # permanent or temporary, a misplaced or non-boolean hireable, a temporary lead, and a temporary role in workers[] or in
   # harness.places. Spec 6 (workers by plan): the core adds approved runtime roles and texts to these at each start (its
   # database's, never this file's), `private` and `oneJob` are role keys none of these sets, and restart and texts below are
-  # the planned restart's settings and the texts' limit.
+  # the planned restart's settings and the texts' limit. Spec 7 adds `brain.fixed: true`: only this chart sets such a brain
+  # (no page or decision choice changes it), it has no backup, and it needs an explicit model and no Claude login.
   roleSpec:
     roles:
       - id: naila
@@ -370,6 +380,27 @@ harness:
         seed: [trading.read, trading.practice, calc.use]
         instructions: harness-agent-trader.md
         brain: { provider: claude-subscription, model: sonnet }
+        ceiling: tools
+        servers: []
+      # Two more practice traders, on paid brains only this chart sets (fixed). Their instructions are the trader's word for word
+      # but for the name lines and the sentence on extending. Their jobs, above, are switched on together, by a commit of their own.
+      # The way back: both ids go in `retired` below, for an image from before these two as well (the core writes their capability
+      # rows at its first start, and an older core refuses stray rows). A chart without these roles has none of their six jobs
+      # above and none of their two harness.places rows (values.prod.yaml) either.
+      - id: trader-qwen
+        lifecycle: permanent
+        display: { name: "Trader Qwen (practice)", avatar: worker }
+        seed: [trading.read, trading.practice, calc.use]
+        instructions: harness-agent-trader-qwen.md
+        brain: { provider: openrouter, model: qwen/qwen3.8-2.4t-a95b, fixed: true }
+        ceiling: tools
+        servers: []
+      - id: trader-gpt
+        lifecycle: permanent
+        display: { name: "Trader GPT (practice)", avatar: worker }
+        seed: [trading.read, trading.practice, calc.use]
+        instructions: harness-agent-trader-gpt.md
+        brain: { provider: openrouter, model: openai/gpt-6.1-sol, fixed: true }
         ceiling: tools
         servers: []
       # The web and nothing else (WebSearch and WebFetch, through web-guard.mjs --by-worker), plus the core's web_download on

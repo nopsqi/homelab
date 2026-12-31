@@ -206,7 +206,7 @@ cd "$root"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export TMPDIR="$tmp"   # the checks' own temp dirs (Python tempfile) go with it
-export SIDE_ON=0       # the traders side by side's six jobs in values.yaml: 0 while they are off, 1 in the commit that switches them on
+export SIDE_ON=1       # the traders side by side's six jobs in values.yaml: 0 while they are off, 1 in the commit that switches them on
 # The harness floor, verbatim from naila packages/harness/src/capabilities.ts FLOOR_DENY (Task 12, up to e248d5a): every run's settings and
 # the static settings deny all of it, whatever the switches. A change there changes this list.
 export FLOOR_DENY='["Bash","NotebookEdit","Agent","Task","Workflow","TaskStop","Monitor","CronCreate","CronDelete","CronList","ScheduleWakeup","RemoteTrigger","EnterWorktree","ExitWorktree","SendMessage","ListAgents","mcp__vault__workers_*","mcp__claude_ai_*","mcp__finance__add_transaction","mcp__finance__transfer","mcp__finance__update_transaction","mcp__finance__actual_write","mcp__finance-notes__write_note","mcp__finance-notes__edit_note","Read(//home/claude/.claude/.credentials.json)","Read(//home/claude/.claude/harness/**)","Read(//home/claude/.claude/agents/**)","Read(//home/claude/.claude/settings.json)","Read(//home/claude/.claude/.claude.json)","Read(//home/claude/.claude.json)","Read(//home/claude/.claude/projects/**/*.jsonl)","Read(//proc/**)","Read(//config/**)","Read(//naila/**)","Edit(//home/claude/.claude/.credentials.json)","Edit(//home/claude/.claude/harness/**)","Edit(//home/claude/.claude/agents/**)","Edit(//home/claude/.claude/settings.json)","Edit(//home/claude/.claude/.claude.json)","Edit(//home/claude/.claude.json)","Edit(//home/claude/.claude/projects/**/*.jsonl)","Edit(//proc/**)","Edit(//config/**)","Edit(//naila/**)","Write(//home/claude/.claude/.credentials.json)","Write(//home/claude/.claude/harness/**)","Write(//home/claude/.claude/agents/**)","Write(//home/claude/.claude/settings.json)","Write(//home/claude/.claude/.claude.json)","Write(//home/claude/.claude.json)","Write(//home/claude/.claude/projects/**/*.jsonl)","Write(//proc/**)","Write(//config/**)","Write(//naila/**)","Edit(//home/claude/.claude/**)","Write(//home/claude/.claude/**)"]'
@@ -6533,8 +6533,11 @@ for what, now_, then_, want in (("as declared", {_A: "AgA", _O: "AgB"}, {_A: "Ag
     if a[_K]["spec"]["encryptedData"] != want: bad.append(f"OpenRouter's sealed key allowance: {what}, it leaves other keys than it must")
 # the practice trader, as it must render: each text taken out of this render is one of these, exactly
 CM_HARNESS_MD = "harness-CLAUDE.md"
-NAILA_LINE = ("- The trader (`trader`) is a practice trader with fake money: nobody can ask it or hand it anything. When the user raises it, point "
-              "them to its place, naming the place's label, and never mix its figures with the budget.\n")
+NAILA_LINE = ("- The traders (`trader`, `trader-qwen`, `trader-gpt`) are practice traders with fake money: nobody can ask them or hand them anything. When "
+              "the user raises one, point them to its place, naming the place's label; the trend rule and the Monday comparison are in the place of `trader`. "
+              "Never mix their figures with the budget.\n")
+NAILA_LINE_OFF = ("- The trader (`trader`) is a practice trader with fake money: nobody can ask it or hand it anything. When the user raises it, point "
+                  "them to its place, naming the place's label, and never mix its figures with the budget.\n")   # while the other traders' jobs were off
 def compact(x): return json.dumps(x, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
 def trader_agent():
     """harness-agent-trader.md as templates/claude.yaml composes it from the chart files: the slots filled, the frontmatter off."""
@@ -6595,12 +6598,16 @@ def without_side_by_side(now, then):
         k = f"harness-agent-{w}.md"
         if k in c_ and k not in d_ and c_[k] == trader_agent().replace(CHAT, NEW_CHAT, 1): del c_[k]
 def switched_off(now, then):
-    """The commit that switches the six jobs on (SIDE_ON=1): each as `then` holds it, off; the rest of the setup is compared."""
+    """The commit that switches the six jobs on (SIDE_ON=1): each as `then` holds it, off, and naila's line on the traders as it was
+    then; the rest is compared."""
     a_, b_ = (((x.get(HC) or {}).get("data") or {}) for x in (now, then))
     k = "harness-setup.json"
     for x in side_setup()[:6]:
         off = compact({**x, "enabled": False})
         if x["enabled"] and off in b_.get(k, ""): a_[k] = a_[k].replace(compact(x), off, 1)
+    c_, d_ = (((x.get(CC) or {}).get("data") or {}) for x in (now, then))
+    if d_.get(CM_HARNESS_MD, "").count(NAILA_LINE_OFF) == 1 and c_.get(CM_HARNESS_MD, "").count(NAILA_LINE) == 1:   # and her line names them all
+        c_[CM_HARNESS_MD] = c_[CM_HARNESS_MD].replace(NAILA_LINE, NAILA_LINE_OFF)
 def without_trader(now, then):
     """`now` (pods_env's copies) with each of the practice trader's additions taken out, once, exactly as declared, when `then`
     renders no trader. Anything else of it stays, and is compared."""
@@ -6889,7 +6896,7 @@ tag = "naila's one line on the trader"
 line = [l for l in nk.splitlines() if "`trader`" in l]
 if len(line) != 1 or not line[0].startswith("- "): bad.append(f"{tag}: harness-CLAUDE.md has {len(line)} bullets naming `trader`, want one")
 else:
-    for says in ("practice trader with fake money", "nobody can ask it or hand it anything", "point them to its place", "never mix its figures with the budget"):
+    for says in ("practice traders with fake money", "`trader-qwen`", "`trader-gpt`", "nobody can ask them or hand them anything", "point them to its place", "Never mix their figures with the budget"):
         if says not in line[0]: bad.append(f"{tag}: it does not say {says!r}")
 
 tag = "the trader is in no workers[], direct line or resume role, and has one place, on the web"

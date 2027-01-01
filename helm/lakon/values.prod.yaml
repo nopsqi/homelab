@@ -1,12 +1,12 @@
 image:
-  tag: sha-cee40f0
+  tag: sha-d223359
 
 networkPolicy:
   enabled: true
 
 gateway:
   image:
-    tag: sha-cee40f0
+    tag: sha-d223359
   # One entry per channel: a WhatsApp session is a socket bound to one account and one
   # credential volume, so channels share neither a process nor a number.
   channels:

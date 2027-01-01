@@ -253,6 +253,7 @@ expect deny  "$NA" naila "/home/claude/.claude-accounts/second/.credentials.json
 expect deny "$NA" naila "/home/claude/.claude-accounts/accounts.json"   # account switch Task 7: the accounts settings file (A27)
 expect deny "$NA" naila "/home/claude/.claude-accounts/brains.json"       # brain pool Task 15: the brain choices file (A39)
 expect deny "$NA" naila "/home/claude/.claude-accounts/brains-view.json"  # and its view (A51)
+expect deny "$NA" naila "/home/claude/.claude-accounts/provider-keys/anthropic-api"  # an API key added on the page (A62)
 expect deny  "docs.convert,files.read" naila "$v2/Naila/Workspace/naila/x.md" --by-caps --uploads "$up" --root "$v2" --private-root "$v2/Private"   # workspace is a link
 expect deny  "docs.convert,files.read" finance-bookkeeper "$v2/Finance/x.md" --by-caps --uploads "$up" --root "$v2" --private-root "$v2/Private"    # Finance is a link
 # --exclude (the real phase)

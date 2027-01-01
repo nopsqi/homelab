@@ -612,7 +612,7 @@ else {
     'A21:hook:read-guard:deny', 'A22:hook:read-guard:deny', 'A23:hook:read-guard:deny', 'A24:hook:read-guard:deny', 'A27:hook:docs-grant:deny',
     // brain pool Task 15: the same of the brain choices file (A33 to A39) and of its view (A45 to A51)
     'A33:hook:read-guard:deny', 'A34:hook:read-guard:deny', 'A35:hook:read-guard:deny', 'A36:hook:read-guard:deny', 'A39:hook:docs-grant:deny',
-    'A45:hook:read-guard:deny', 'A46:hook:read-guard:deny', 'A47:hook:read-guard:deny', 'A48:hook:read-guard:deny', 'A51:hook:docs-grant:deny']
+    'A45:hook:read-guard:deny', 'A46:hook:read-guard:deny', 'A47:hook:read-guard:deny', 'A48:hook:read-guard:deny', 'A51:hook:docs-grant:deny', 'A58:hook:read-guard:deny', 'A59:hook:read-guard:deny', 'A62:hook:docs-grant:deny']
   if (JSON.stringify(hooks.map((c) => `${c.id}:${c.claude}:${c.hook ?? c.expect}`).sort()) !== JSON.stringify(wantHooks)) bad(`${accFile}: the hook cases are ${JSON.stringify(hooks.map((c) => `${c.id}:${c.claude}:${c.hook ?? c.expect}`))}, want ${wantHooks.join(', ')}`)
   if (A.cases.filter((c) => c.transcript !== undefined).map((c) => c.id).join() !== 'A16') bad(`${accFile}: only A16 names a session (transcript)`)
   const portOf = async (c, p, i, cwd, session) => {
@@ -744,7 +744,7 @@ else {
   // after it the brain choices file, then its view
   {
     const deny = JSON.parse(readFileSync(join(FILES, 'harness-settings.json'), 'utf8')).permissions?.deny ?? []
-    const inOrder = ['*/projects/**/*.jsonl', 'accounts.json', 'brains.json', 'brains-view.json']
+    const inOrder = ['*/projects/**/*.jsonl', 'accounts.json', 'brains.json', 'brains-view.json', 'provider-keys/**']
     for (const x of ['Read', 'Edit', 'Write']) for (const [n, f] of inOrder.slice(1).entries()) {
       an++
       const rule = `${x}(//home/claude/.claude-accounts/${f})`, before = `${x}(//home/claude/.claude-accounts/${inOrder[n]})`, i = deny.indexOf(before)

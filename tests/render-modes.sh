@@ -1481,7 +1481,7 @@ for ph, r in (("test", test), ("real", real)):
     # brain pool Task 15, the pairing's other direction: an image whose floor denies the brain choices file and its view, with
     # the harness-settings.json from before them (this one without its six rules): the check above refuses it, naming the six
     # and nothing else. The image is naila's built one, or without it this file's floor plus the six
-    BRAIN_RULES = [f"{x_}(//home/claude/.claude-accounts/{f_})" for x_ in ("Read", "Edit", "Write") for f_ in ("brains.json", "brains-view.json")]
+    BRAIN_RULES = [f"{x_}(//home/claude/.claude-accounts/{f_})" for x_ in ("Read", "Edit", "Write") for f_ in ("brains.json", "brains-view.json", "provider-keys/**")]
     r_old = copy.deepcopy(r); cm_old = r_old[("ConfigMap", "assistant-claude")]["data"]
     hs_old = json.loads(cm_old["harness-settings.json"])
     hs_old["permissions"]["deny"] = [x_ for x_ in hs_old["permissions"]["deny"] if x_ not in BRAIN_RULES]
@@ -3598,7 +3598,7 @@ for ph, now_, then_ in (("test", test, srt), ("real", real, srr)):
         k_ = f'      "{x_}(//home/claude/.claude/projects/**/*.jsonl)",\n'
         if t_.count(k_) < 1: bad.append(f"{tag}: the ref's settings have no {x_} projects deny ({ph} phase)"); continue
         i_ = t_.rindex(k_) + len(k_)   # the harness file's line is the last (the RC settings carry the same deny first)
-        t_ = t_[:i_] + "".join(f'      "{x_}({AH_}/*/{f_})",\n' for f_ in (".credentials.json", "agents/**", "settings.json", ".claude.json", "projects/**/*.jsonl")) + "".join(f'      "{x_}({AH_}/{f_})",\n' for f_ in ("accounts.json", "brains.json", "brains-view.json")) + t_[i_:]
+        t_ = t_[:i_] + "".join(f'      "{x_}({AH_}/*/{f_})",\n' for f_ in (".credentials.json", "agents/**", "settings.json", ".claude.json", "projects/**/*.jsonl")) + "".join(f'      "{x_}({AH_}/{f_})",\n' for f_ in ("accounts.json", "brains.json", "brains-view.json", "provider-keys/**")) + t_[i_:]
     k_ = '      "Write(//home/claude/.claude/**)",\n'
     if t_.count(k_) != 1: bad.append(f"{tag}: the ref's settings have {t_.count(k_)} Write(.claude/**) denies ({ph} phase)")
     else: t_ = t_.replace(k_, k_ + f'      "Edit({AH_}/**)",\n      "Write({AH_}/**)",\n')

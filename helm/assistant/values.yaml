@@ -329,6 +329,9 @@ harness:
   # database's, never this file's), `private` and `oneJob` are role keys none of these sets, and restart and texts below are
   # the planned restart's settings and the texts' limit. Spec 7 adds `brain.fixed: true`: only this chart sets such a brain
   # (no page or decision choice changes it), it has no backup, and it needs an explicit model and no Claude login.
+  # `brain.version` (still spec 7), only for haiku, sonnet or opus on a Claude login: the version that role's runs keep while
+  # it thinks with that model, as claude-sonnet-5-5; without it the name means what the image takes it for. An image older
+  # than the key refuses it and the core does not start: the chart goes back with the image (revert the promote merge).
   roleSpec:
     roles:
       - id: naila
@@ -374,12 +377,13 @@ harness:
       # The practice trader (fake money only). A role seeded a trading capability stands alone: it holds the trading
       # capabilities and calc.use, no path grant and no server, and nobody can ask it or hand it work. Not in workers[] above:
       # no RC line; its one place is on the web (values.prod.yaml). Never a resume role: each day's run starts fresh.
+      # Its version stays until its trial ends (2027-03-25), so its whole trial is one model's.
       - id: trader
         lifecycle: permanent
         display: { name: "Trader (practice)", avatar: worker }
         seed: [trading.read, trading.practice, calc.use]
         instructions: harness-agent-trader.md
-        brain: { provider: claude-subscription, model: sonnet }
+        brain: { provider: claude-subscription, model: sonnet, version: claude-sonnet-5-5 }
         ceiling: tools
         servers: []
       # Two more practice traders, on paid brains only this chart sets (fixed). Their instructions are the trader's word for word

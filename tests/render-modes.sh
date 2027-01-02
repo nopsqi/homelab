@@ -195,7 +195,8 @@
 #  on the web. naila's built validateRoster, parseSetup, checkPlaces and checkSchedules (as main.ts runs them) accept the prod
 #  render, and refuse a trader with an ask capability, a server or a path grant, a job asking it, a daily window ending before
 #  quietUntil and the service disabled; the service off with either job on fails the render; and the rollback render (the role,
-#  service, both jobs and the place taken out, retired [trader]) renders and passes the same checks.
+#  service, both jobs and the place taken out, retired [trader]) renders and passes the same checks. Its brain is held to
+#  claude-sonnet-5-5 (brain.version) until its trial ends, and the built image refuses a version of another model.
 # Then the traders side by side (setup and roles spec 7): trader-qwen and trader-gpt on fixed paid brains, her texts word for
 #  word but for the name lines and the sentence on extending, the three tools in her ceiling, six jobs switched off, two web
 #  places, and the way back (the block above the trader's own checks says each).
@@ -2170,10 +2171,11 @@ for ph in ("test", "real"):
     # one source for the models: the chart's per-worker model, as the RC lines' direct-lines has it; naila's is default
     lines = dict(l.split() for l in cfg.get("direct-lines", "").splitlines() if l.strip())
     models = {**lines, "naila": "default", "trader": "sonnet", "researcher": "sonnet"}   # no direct line: their models are the spec's
+    HELD = {"trader": {"provider": "claude-subscription", "model": "sonnet", "version": "claude-sonnet-5-5"}}   # the one role held to a Claude version, until its trial ends
     PAID = {w: {"provider": "openrouter", "model": m, "fixed": True} for w, m in (("trader-qwen", "qwen/qwen3.8-2.4t-a95b"), ("trader-gpt", "openai/gpt-6.1-sol"))}
     for w in WORKERS:
         b, want = ws[w].get("brain"), {"provider": "claude-subscription", "model": models.get(w)}
-        want = PAID.get(w, want)   # the two paid traders: their brain is the chart's, fixed
+        want = {**PAID, **HELD}.get(w, want)   # the two paid traders: their brain is the chart's, fixed
         if b != want: bad.append(f"{tag}: {w}'s brain is {b!r}, want {want!r} (its model as in direct-lines)")
         k = "harness-CLAUDE.md" if w == "naila" else f"harness-agent-{w}.md"
         if ws[w].get("instructions") != k or k not in cfg: bad.append(f"{tag}: {w}'s instructions are {ws[w].get('instructions')!r}, want {k!r} beside the spec")
@@ -6341,7 +6343,7 @@ PY
 #    naila's one line and the trading service in HARNESS_SERVICES; and, while <git-ref> has no trader-qwen, the traders side by
 #    side's additions alone (without_side_by_side): version 7 as 6, the two roles and their instructions, the three tools in the
 #    trader's ceiling, the six jobs and the two web places; and, with SIDE_ON=1 against a <git-ref> holding the six off, their
-#    switches alone (switched_off). The rest is <git-ref>'s, byte for byte.
+#    switches alone (switched_off); and, while <git-ref>'s trader has no brain.version, hers alone (without_version). The rest is <git-ref>'s, byte for byte.
 python3 - "$ref" "$tmp/prod.yaml" "$tmp/prod-ref.yaml" "$tmp/new.yaml" "$tmp/old-harness.yaml" "$tmp/staging.yaml" "$tmp/staging-ref.yaml" <<'PY'
 import sys, yaml, json, os, re, subprocess, copy, tempfile, shutil, stat
 ref = sys.argv[1]
@@ -6551,7 +6553,7 @@ def trader_role():
                *(f"mcp__core__{t}" for t in ("decision_status", "propose_capability_change", "self_note_set", "self_note_history", "self_note_undo",
                                              "standing_save", "standing_remove", "history_search", "calculate"))]
     return {"id": "trader", "lifecycle": "permanent", "display": {"name": "Trader (practice)", "avatar": "worker"}, "seed": ["trading.read", "trading.practice", "calc.use"],
-            "instructions": "harness-agent-trader.md", "brain": {"provider": "claude-subscription", "model": "sonnet"}, "servers": [],
+            "instructions": "harness-agent-trader.md", "brain": {"provider": "claude-subscription", "model": "sonnet", "version": "claude-sonnet-5-5"}, "servers": [],
             "description": yaml.safe_load(fm.group(1)).get("description") if fm else None, "ceiling": ceiling}
 TRADER_SETUP = ({"id": "practice-trading", "kind": "run", "enabled": True, "role": "trader", "label": "practice run", "when": {"daily": True, "at": "08:00", "until": "22:00"},
                  "service": "trading", "request": "harness-job-practice-trading.txt", "needs": ["trading.read", "trading.practice"], "phase": "real"},
@@ -6608,6 +6610,11 @@ def switched_off(now, then):
     c_, d_ = (((x.get(CC) or {}).get("data") or {}) for x in (now, then))
     if d_.get(CM_HARNESS_MD, "").count(NAILA_LINE_OFF) == 1 and c_.get(CM_HARNESS_MD, "").count(NAILA_LINE) == 1:   # and her line names them all
         c_[CM_HARNESS_MD] = c_[CM_HARNESS_MD].replace(NAILA_LINE, NAILA_LINE_OFF)
+def without_version(now, then):
+    """`now` (pods_env's copies) with the trader's Claude version taken out of her brain, once, when `then` holds her to none."""
+    a_, b_ = (((x.get(HC) or {}).get("data") or {}) for x in (now, then))
+    k, held = "harness-workers.json", compact(trader_role()["brain"])
+    if '"id":"trader"' in b_.get(k, "") and held not in b_[k] and a_.get(k, "").count(held) == 1: a_[k] = a_[k].replace(held, compact({"provider": "claude-subscription", "model": "sonnet"}))
 def without_trader(now, then):
     """`now` (pods_env's copies) with each of the practice trader's additions taken out, once, exactly as declared, when `then`
     renders no trader. Anything else of it stays, and is compared."""
@@ -6642,7 +6649,7 @@ for what, more, stays in (("as rendered", "", False), ("bent", "A stray line.\n"
     without_side_by_side(c, {})
     if ('"id":"trader-qwen"' in c[HC]["data"]["harness-workers.json"]) != stays: bad.append(f"the traders side by side's allowance: the role of trader-qwen {what} is {'dropped' if stays else 'kept'}")
 for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("staging", staging, staging_ref)):
-    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), the login container's TZ, a setup 5's version, the API's budget, OpenRouter's budget and sealed key, the practice trader's additions, the traders side by side's and the checksums"
+    tag = f"the {label} render differs from {ref}'s only in multi-account's lists (HARNESS_PROVIDER_ACCOUNTS, HARNESS_ACCOUNT_SWITCH, LOGIN_ACCOUNTS, LOGIN_ACCOUNT_DIR, harness-start.sh, the read guard, the static settings, the harness login alerts), the login container's TZ, a setup 5's version, the API's budget, OpenRouter's budget and sealed key, the practice trader's additions, her Claude version, the traders side by side's and the checksums"
     sa, sb = pods_env(a, "HARNESS_PROVIDER_ACCOUNTS"), pods_env(b, "HARNESS_PROVIDER_ACCOUNTS")
     switched_off(sa, sb)
     without_side_by_side(sa, sb)
@@ -6651,6 +6658,7 @@ for label, a, b in (("prod", prod, prod_ref), ("test phase", test, test_ref), ("
     without_openrouter_budget(sa, sb)
     without_openrouter_key(sa, sb)
     with_ref_budget(sa, sb)
+    without_version(sa, sb)
     without_trader(sa, sb)
     for k in sorted(set(sa) | set(sb)):
         x, y = sa.get(k), sb.get(k)
@@ -6953,7 +6961,7 @@ try {
   const t = specs.workers.trader
   const own = (w) => { const x = specs.workers[w]; return x === undefined ? null : [x.lifecycle, x.quarantined, [...x.seed], [...x.paths], x.servers.length, x.brain.provider, x.brain.model, x.brain.fixed] }
   console.log(JSON.stringify({ roles: specs.roles, retired: roster().retired, jobs: s.jobs.map((j) => j.id), on: s.jobs.filter((j) => j.enabled).map((j) => j.id),
-    trader: t === undefined ? null : [t.lifecycle, t.quarantined, [...t.seed], [...t.paths], t.servers.length, t.brain.model],
+    trader: t === undefined ? null : [t.lifecycle, t.quarantined, [...t.seed], [...t.paths], t.servers.length, t.brain.model, t.brain.version],
     side: [own('trader-qwen'), own('trader-gpt')], accounts: ['trader', 'trader-qwen', 'trader-gpt'].map((w) => specs.workers[w] === undefined ? null : accountOf(w) ?? null) }))
 } catch (e) { console.log(JSON.stringify({ refused: e.message })) }
 """
@@ -6973,7 +6981,7 @@ def jobs_with(f):
     js = copy.deepcopy(JOBS); f({j["id"]: j for j in js}); return sj("harness.schedules", js)
 if HAVE:
     tag = "the built image's start checks accept the practice trader"
-    TRADER = ["permanent", False, ["trading.read", "trading.practice", "calc.use"], [], 0, "sonnet"]
+    TRADER = ["permanent", False, ["trading.read", "trading.practice", "calc.use"], [], 0, "sonnet", "claude-sonnet-5-5"]
     for label, r in (("prod", prod), ("test phase", test), ("staging (harness on)", staging_on)):
         o = image(r)
         if "refused" in o: bad.append(f"{tag}: the {label} render is refused: {o['refused']}"); continue
@@ -6982,6 +6990,7 @@ if HAVE:
     for what, args, says in (
             ("an ask capability in its seed", roles_with(seed=["trading.read", "trading.practice", "calc.use", "messaging.ask"]), "messaging.ask"),
             ("a server of its own", roles_with(servers=[{"name": "ops", "transport": "http", "url": "http://assistant-ops:8080/mcp", "bearer": "MCP_OPS_TOKEN"}]), "it can't have a server of its own"),
+            ("a version of another model", roles_with(brain={"provider": "claude-subscription", "model": "sonnet", "version": "claude-opus-5-5"}), "brain.version must be a Claude id of sonnet"),
             ("a path grant", roles_with(paths=["finance-documents"]), "finance-documents"),
             ("a job asking it", jobs_with(lambda by: by["monday-spending"].update(enabled=True, asks="trader", needs=[])), "asks trader, which works alone"),
             ("a window ending before quietUntil", jobs_with(lambda by: by.get("practice-trading", {}).update(when={"daily": True, "at": "05:00", "until": "06:00"})), "quietUntil"),

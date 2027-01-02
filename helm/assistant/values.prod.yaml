@@ -1,5 +1,5 @@
 image:
-  tag: sha-067f3cf
+  tag: sha-3c94b93
 webGatewayImage: ghcr.io/nopsqi/naila-web:sha-3b5df6c
 vault:
   # The Storage Box vault (Remotely Save over WebDAV on the devices, SMB here), since 2026-10-31.
